@@ -52,6 +52,7 @@ type StudyApi = {
     backupMode: "disallow" | "merge" | "replace",
   ) => Promise<void>;
   deleteDeck: (id: string) => Promise<void>;
+  moveDeckToFolder: (id: string, folder: string) => Promise<void>;
   recordAttempt: (attempt: Attempt) => Promise<void>;
   patchSettings: (patch: Partial<Settings>) => Promise<void>;
   loadSample: () => Promise<void>;
@@ -297,6 +298,26 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     [attempts, decks, settings],
   );
 
+  const moveDeckToFolder = useCallback(
+    async (id: string, rawFolder: string) => {
+      const folder = rawFolder.trim().slice(0, 40);
+      const target = decks.find((deck) => deck.id === id);
+      if (!target) return;
+      const next: Deck = {
+        ...target,
+        folder: folder || undefined,
+        updatedAt: Date.now(),
+      };
+      await saveDeck(next);
+      setDecks((list) => list.map((deck) => (deck.id === id ? next : deck)));
+      if (folder && !settings.folders.includes(folder)) {
+        await patchSettings({ folders: [...settings.folders, folder] });
+      }
+      setNotice(folder ? `Moved "${target.title}" to ${folder}.` : `Removed "${target.title}" from folder.`);
+    },
+    [decks, patchSettings, settings.folders],
+  );
+
   const deleteDeck = useCallback(async (id: string) => {
     await removeDeck(id);
     setDecks((current) => current.filter((deck) => deck.id !== id));
@@ -363,6 +384,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       addQuestions,
       importText,
       deleteDeck,
+      moveDeckToFolder,
       recordAttempt,
       patchSettings,
       loadSample,
@@ -389,6 +411,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       addQuestions,
       importText,
       deleteDeck,
+      moveDeckToFolder,
       recordAttempt,
       patchSettings,
       loadSample,

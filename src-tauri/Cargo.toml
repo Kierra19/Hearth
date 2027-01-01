@@ -1,6 +1,6 @@
 [package]
 name = "hearth-offline"
-version = "1.0.0"
+version = "1.0.1"
 description = "Hearth — offline study desk"
 authors = ["Hearth"]
 edition = "2021"

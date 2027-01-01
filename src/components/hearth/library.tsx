@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, FileText, Upload } from "lucide-react";
+import { Download, FileText, Folder, FolderPlus, Upload, X } from "lucide-react";
 import { deckJson, downloadText, slug } from "@/lib/study/export-html";
 import { parseImport } from "@/lib/study/import";
 import { dueQuestionIds } from "@/lib/study/due";
@@ -16,6 +16,55 @@ export function Library() {
   const [paste, setPaste] = useState("");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [selectedFolder, setSelectedFolder] = useState<string>("__all__");
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+
+  const allFolders = [
+    ...new Set([
+      ...(study.settings.folders ?? []),
+      ...study.decks.map((d) => d.folder ?? "").filter(Boolean),
+    ]),
+  ].sort((a, b) => a.localeCompare(b));
+
+  const activeFolder =
+    selectedFolder === "__all__" || selectedFolder === "__unfiled__" || allFolders.includes(selectedFolder)
+      ? selectedFolder
+      : "__all__";
+
+  const unfiledCount = study.decks.filter((d) => !d.folder).length;
+  const visibleDecks = study.decks.filter((deck) => {
+    if (activeFolder === "__all__") return true;
+    if (activeFolder === "__unfiled__") return !deck.folder;
+    return deck.folder === activeFolder;
+  });
+
+  async function createFolder() {
+    const clean = newFolderName.trim().slice(0, 40);
+    if (!clean) return;
+    if (allFolders.some((f) => f.toLowerCase() === clean.toLowerCase())) {
+      setSelectedFolder(allFolders.find((f) => f.toLowerCase() === clean.toLowerCase()) ?? clean);
+      setNewFolderName("");
+      setAddingFolder(false);
+      return;
+    }
+    await study.patchSettings({ folders: [...allFolders, clean] });
+    setSelectedFolder(clean);
+    setNewFolderName("");
+    setAddingFolder(false);
+    study.setNotice(`Created folder "${clean}".`);
+  }
+
+  async function removeFolder(name: string) {
+    for (const deck of study.decks) {
+      if (deck.folder === name) {
+        await study.moveDeckToFolder(deck.id, "");
+      }
+    }
+    await study.patchSettings({ folders: allFolders.filter((f) => f !== name) });
+    if (activeFolder === name) setSelectedFolder("__all__");
+    study.setNotice(`Removed folder "${name}". Its decks are now unfiled.`);
+  }
 
   async function takeFile(file: File) {
     try {
@@ -140,9 +189,125 @@ export function Library() {
         </div>
       </div>
 
-      {study.decks.length > 0 ? (
+      {study.decks.length > 0 || allFolders.length > 0 ? (
+        <section className="flex flex-col gap-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedFolder("__all__")}
+              aria-pressed={activeFolder === "__all__"}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm ${
+                activeFolder === "__all__"
+                  ? "border-accent bg-accent text-accent-ink"
+                  : "border-line bg-sheet text-ink hover:border-accent"
+              }`}
+            >
+              All ({study.decks.length})
+            </button>
+            {allFolders.map((folder) => {
+              const count = study.decks.filter((d) => d.folder === folder).length;
+              const on = activeFolder === folder;
+              return (
+                <div key={folder} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFolder(folder)}
+                    aria-pressed={on}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm ${
+                      on
+                        ? "border-accent bg-accent text-accent-ink"
+                        : "border-line bg-sheet text-ink hover:border-accent"
+                    }`}
+                  >
+                    <Folder className="size-3.5" aria-hidden="true" />
+                    <span>
+                      {folder} ({count})
+                    </span>
+                  </button>
+                  {on ? (
+                    <button
+                      type="button"
+                      onClick={() => void removeFolder(folder)}
+                      title={`Remove folder "${folder}" (keeps decks)`}
+                      aria-label={`Remove folder ${folder}`}
+                      className="ml-1 inline-flex size-8 items-center justify-center rounded-full border border-line bg-sheet text-muted hover:text-bad"
+                    >
+                      <X className="size-3.5" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+            {allFolders.length > 0 && unfiledCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setSelectedFolder("__unfiled__")}
+                aria-pressed={activeFolder === "__unfiled__"}
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm ${
+                  activeFolder === "__unfiled__"
+                    ? "border-accent bg-accent text-accent-ink"
+                    : "border-line bg-sheet text-ink hover:border-accent"
+                }`}
+              >
+                Unfiled ({unfiledCount})
+              </button>
+            ) : null}
+            {addingFolder ? (
+              <form
+                className="inline-flex items-center gap-1.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void createFolder();
+                }}
+              >
+                <input
+                  value={newFolderName}
+                  onChange={(event) => setNewFolderName(event.target.value)}
+                  maxLength={40}
+                  autoFocus
+                  placeholder="Folder name"
+                  aria-label="New folder name"
+                  className="h-9 w-40 rounded-full border border-accent bg-sheet px-3 text-sm text-ink outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex h-9 items-center rounded-full bg-accent px-3 text-sm font-medium text-accent-ink"
+                >
+                  Add
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingFolder(false);
+                    setNewFolderName("");
+                  }}
+                  className="inline-flex h-9 items-center rounded-full border border-line bg-sheet px-2.5 text-sm text-muted"
+                >
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAddingFolder(true)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-dashed border-line bg-transparent px-3 text-sm text-muted hover:border-accent hover:text-ink"
+              >
+                <FolderPlus className="size-3.5" aria-hidden="true" />
+                New folder
+              </button>
+            )}
+          </div>
+          {visibleDecks.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-line bg-sheet px-4 py-6 text-sm text-muted">
+              No decks in this folder yet. Pick a deck under <strong>All</strong> and use its folder selector to move it here.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {visibleDecks.length > 0 ? (
         <ul className="grid gap-4 sm:grid-cols-2">
-          {study.decks.map((deck) => {
+          {visibleDecks.map((deck) => {
             const last = study.attempts.find(
               (attempt) => attempt.deckId === deck.id && attempt.seat === study.seatName,
             );
@@ -157,7 +322,15 @@ export function Library() {
                     <FileText className="size-5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm text-muted">{deck.subject}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm text-muted">{deck.subject}</p>
+                      {deck.folder ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-0.5 text-xs text-muted">
+                          <Folder className="size-3" aria-hidden="true" />
+                          {deck.folder}
+                        </span>
+                      ) : null}
+                    </div>
                     <h2 className="font-serif text-2xl text-ink">{deck.title}</h2>
                     <p className="mt-1 text-sm text-muted">
                       {deck.sections.length} sections · {deck.questions.length} questions ·{" "}
@@ -191,6 +364,21 @@ export function Library() {
                     <Download className="size-4" aria-hidden="true" />
                     Share
                   </Button>
+                  {allFolders.length > 0 ? (
+                    <select
+                      aria-label={`Folder for ${deck.title}`}
+                      value={deck.folder ?? ""}
+                      onChange={(event) => void study.moveDeckToFolder(deck.id, event.target.value)}
+                      className="min-h-11 rounded-xl border border-line bg-paper px-2.5 text-sm text-ink outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                    >
+                      <option value="">No folder</option>
+                      {allFolders.map((folder) => (
+                        <option key={folder} value={folder}>
+                          {folder}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
                   {pendingDelete === deck.id ? (
                     <Button
                       variant="danger"

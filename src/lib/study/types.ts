@@ -1,5 +1,15 @@
 export type QuestionType = "mcq" | "tf" | "short";
 
+export type QuestionMode = "mcq-tf" | "all" | "mcq" | "tf" | "short";
+
+export const QUESTION_MODES: { id: QuestionMode; label: string; hint: string }[] = [
+  { id: "mcq-tf", label: "Mixed (MCQ + True/False)", hint: "Default — skips identification items" },
+  { id: "all", label: "Mixed (All types)", hint: "MCQ, True/False, and identification recall" },
+  { id: "mcq", label: "Multiple choice only", hint: "4-option choice questions only" },
+  { id: "tf", label: "True / False only", hint: "Statement judgment questions only" },
+  { id: "short", label: "Identification only", hint: "Typed short-answer recall only" },
+];
+
 export type Question = {
   id: string;
   type: QuestionType;
@@ -22,6 +32,7 @@ export type Deck = {
   id: string;
   title: string;
   subject: string;
+  folder?: string;
   overview: string;
   sourceName: string;
   createdAt: number;
@@ -66,6 +77,9 @@ export type Settings = {
   seat: Seat;
   reveal: boolean;
   count: number;
+  questionMode: QuestionMode;
+  includeIdentification: boolean;
+  folders: string[];
   themePreset: ThemePresetId;
   customColors: ThemeColors;
 };
@@ -84,6 +98,9 @@ export const defaultSettings: Settings = {
   seat: "you",
   reveal: true,
   count: 20,
+  questionMode: "mcq-tf",
+  includeIdentification: false,
+  folders: [],
   themePreset: "hearth",
   customColors: { ...defaultThemeColors },
 };

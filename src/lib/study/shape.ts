@@ -1,4 +1,4 @@
-import type { Attempt, Deck, Question, QuestionType, Section, Settings, ThemeColors, ThemePresetId } from "@/lib/study/types";
+import type { Attempt, Deck, Question, QuestionMode, QuestionType, Section, Settings, ThemeColors, ThemePresetId } from "@/lib/study/types";
 import { defaultSettings, defaultThemeColors, MAX_QUESTIONS, MAX_SECTIONS, QUIZ_LENGTHS } from "@/lib/study/types";
 import { HEX_RE } from "@/lib/study/themes";
 
@@ -104,9 +104,9 @@ export function toSection(input: unknown): Section | null {
   const row = rec(input);
   if (!row) return null;
   const heading = clip(row.heading ?? row.title ?? row.name, 80);
-  const summary = clipBlock(row.summary ?? row.body ?? row.text, 700);
-  const points = strings(row.points ?? row.bullets ?? row.keyPoints, 5, 180);
-  const remember = clip(row.remember ?? row.note ?? row.trap, 180);
+  const summary = clipBlock(row.summary ?? row.body ?? row.text, 1800);
+  const points = strings(row.points ?? row.bullets ?? row.keyPoints, 12, 260);
+  const remember = clip(row.remember ?? row.note ?? row.trap, 260);
   if (!heading && !summary && points.length === 0) return null;
   return {
     id: clip(row.id, 80) || newId("s"),
@@ -149,6 +149,7 @@ export function toDeck(input: unknown, fallbackTitle: string): Deck | null {
     id: clip(row.id, 80) || newId("deck"),
     title: clip(row.title ?? row.name, 80) || fallbackTitle || "Untitled deck",
     subject: clip(row.subject ?? row.topic, 40) || "General",
+    folder: clip(row.folder, 40) || undefined,
     overview: overview || sections[0]?.summary || "",
     sourceName: clip(row.sourceName ?? row.source, 180) || fallbackTitle,
     createdAt: typeof row.createdAt === "number" ? row.createdAt : now,
@@ -193,6 +194,7 @@ export function toAttempt(input: unknown): Attempt | null {
 }
 
 const VALID_PRESETS = new Set<ThemePresetId>(["hearth", "hof", "dottore", "sage", "midnight", "custom"]);
+const VALID_MODES = new Set<QuestionMode>(["mcq-tf", "all", "mcq", "tf", "short"]);
 
 function hexOr(value: unknown, fallback: string): string {
   return typeof value === "string" && HEX_RE.test(value) ? value.toLowerCase() : fallback;
@@ -214,16 +216,30 @@ export function toSettings(input: unknown): Settings {
   const row = rec(input);
   if (!row) return { ...defaultSettings, customColors: { ...defaultThemeColors } };
   const count = typeof row.count === "number" ? row.count : defaultSettings.count;
+  const validCount =
+    count === 0 || QUIZ_LENGTHS.includes(count as (typeof QUIZ_LENGTHS)[number])
+      ? count
+      : defaultSettings.count;
   const presetRaw = typeof row.themePreset === "string" ? row.themePreset : "hearth";
   const themePreset: ThemePresetId = VALID_PRESETS.has(presetRaw as ThemePresetId)
     ? (presetRaw as ThemePresetId)
     : "hearth";
+  const legacyIncludeId = typeof row.includeIdentification === "boolean" ? row.includeIdentification : false;
+  const modeRaw = typeof row.questionMode === "string" ? row.questionMode : "";
+  const questionMode: QuestionMode = VALID_MODES.has(modeRaw as QuestionMode)
+    ? (modeRaw as QuestionMode)
+    : legacyIncludeId
+      ? "all"
+      : defaultSettings.questionMode;
   return {
     you: clip(row.you, 32) || defaultSettings.you,
     partner: clip(row.partner, 32) || defaultSettings.partner,
     seat: row.seat === "partner" ? "partner" : "you",
     reveal: typeof row.reveal === "boolean" ? row.reveal : true,
-    count: QUIZ_LENGTHS.includes(count as (typeof QUIZ_LENGTHS)[number]) ? count : defaultSettings.count,
+    count: validCount,
+    questionMode,
+    includeIdentification: questionMode === "all" || questionMode === "short",
+    folders: [...new Set(strings(row.folders, 24, 40))],
     themePreset,
     customColors: toThemeColors(row.customColors),
   };

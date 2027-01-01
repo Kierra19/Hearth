@@ -16,6 +16,7 @@ struct GitHubRelease {
     tag_name: String,
     html_url: String,
     body: Option<String>,
+    published_at: Option<String>,
     #[serde(default)]
     assets: Vec<GitHubAsset>,
 }
@@ -25,6 +26,7 @@ struct GitHubRelease {
 struct ReleaseInfo {
     version: String,
     notes: String,
+    published_at: Option<String>,
     release_url: String,
     download_url: Option<String>,
     asset_name: Option<String>,
@@ -93,6 +95,7 @@ async fn check_github_release() -> Result<Option<ReleaseInfo>, String> {
     Ok(Some(ReleaseInfo {
         version,
         notes: release.body.unwrap_or_default(),
+        published_at: release.published_at,
         release_url: release.html_url,
         download_url: chosen_asset.map(|a| a.browser_download_url.clone()),
         asset_name: chosen_asset.map(|a| a.name.clone()),

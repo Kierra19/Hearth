@@ -1,14 +1,105 @@
 import { useEffect, useMemo, useState } from "react";
 import { isCorrect } from "@/lib/study/grade";
 import { dueQuestionIds } from "@/lib/study/due";
-import type { AnswerRecord, Attempt, Question } from "@/lib/study/types";
-import { QUIZ_LENGTHS } from "@/lib/study/types";
+import type { AnswerRecord, Attempt, Question, QuestionMode } from "@/lib/study/types";
+import { QUESTION_MODES, QUIZ_LENGTHS } from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
 import { Button, fieldClass } from "@/components/hearth/ui";
 
 type Item = { deckId: string; deckTitle: string; question: Question };
 type Phase = "pick" | "ask" | "reveal" | "done";
 type Mode = "set" | "due";
+
+const PAUSED_QUIZ_KEY = "hearth:paused-quiz";
+
+type PausedQuiz = {
+  source: string;
+  mode: Mode;
+  count: number;
+  questionMode?: QuestionMode;
+  includeId?: boolean;
+  items: Item[];
+  index: number;
+  records: AnswerRecord[];
+  startedAt: number;
+  savedAt: number;
+};
+
+function matchesQuestionMode(type: Question["type"], mode: QuestionMode): boolean {
+  if (mode === "all") return true;
+  if (mode === "mcq-tf") return type === "mcq" || type === "tf";
+  return type === mode;
+}
+
+function buildLastSeenMap(
+  attempts: Attempt[],
+  source: string,
+  seatName: string,
+): Map<string, number> {
+  const seen = new Map<string, number>();
+  for (const attempt of attempts) {
+    if (attempt.seat !== seatName) continue;
+    if (source !== "all" && attempt.deckId !== source && attempt.deckId !== "all") continue;
+    const stamp = attempt.finishedAt || attempt.startedAt || 0;
+    for (const answer of attempt.answers) {
+      const prev = seen.get(answer.questionId) ?? -1;
+      if (stamp > prev) seen.set(answer.questionId, stamp);
+    }
+  }
+  return seen;
+}
+
+function selectUnseenFirst(pool: Item[], targetCount: number, lastSeen: Map<string, number>): Item[] {
+  const desired = targetCount === 0 ? pool.length : Math.min(targetCount, pool.length);
+  if (desired >= pool.length) return shuffle(pool);
+  const unseen: Item[] = [];
+  const seen: { item: Item; stamp: number }[] = [];
+  for (const item of pool) {
+    const stamp = lastSeen.get(item.question.id);
+    if (stamp === undefined) unseen.push(item);
+    else seen.push({ item, stamp });
+  }
+  const picked = shuffle(unseen).slice(0, desired);
+  if (picked.length < desired) {
+    const remaining = desired - picked.length;
+    // Shuffle first for random tie-breaking, then order oldest-seen first so skipped items rotate back in.
+    const rotatedSeen = shuffle(seen)
+      .sort((a, b) => a.stamp - b.stamp)
+      .slice(0, remaining)
+      .map((entry) => entry.item);
+    picked.push(...rotatedSeen);
+  }
+  return shuffle(picked);
+}
+
+function loadPausedQuiz(): PausedQuiz | null {
+  try {
+    const raw = window.localStorage.getItem(PAUSED_QUIZ_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PausedQuiz;
+    if (!Array.isArray(parsed.items) || parsed.items.length === 0) return null;
+    if (typeof parsed.index !== "number" || parsed.index >= parsed.items.length) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function savePausedQuiz(data: PausedQuiz): void {
+  try {
+    window.localStorage.setItem(PAUSED_QUIZ_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore quota errors cleanly.
+  }
+}
+
+function clearPausedQuiz(): void {
+  try {
+    window.localStorage.removeItem(PAUSED_QUIZ_KEY);
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
 
 function shuffle<T>(list: T[]): T[] {
   const next = [...list];
@@ -19,6 +110,84 @@ function shuffle<T>(list: T[]): T[] {
     next[j] = swap;
   }
   return next;
+}
+
+const POSITIONAL_CHOICE_RE =
+  /\b(all|none)\s+of\s+the\s+(above|below)\b|\bboth\s+[a-d]\s+and\s+[a-d]\b|\b[a-d]\s+and\s+[a-d]\b/i;
+
+function buildBalancedSlotBag(count: number, numSlots: number): number[] {
+  if (count <= 0 || numSlots <= 1) return [];
+  // Fill evenly across slots (e.g. 20 MCQs across 4 choices = 5 each),
+  // with any remainder assigned to random distinct slots.
+  const base = Math.floor(count / numSlots);
+  const rem = count % numSlots;
+  const bag: number[] = [];
+  for (let slot = 0; slot < numSlots; slot += 1) {
+    for (let k = 0; k < base; k += 1) bag.push(slot);
+  }
+  const extraSlots = shuffle(Array.from({ length: numSlots }, (_, idx) => idx)).slice(0, rem);
+  bag.push(...extraSlots);
+
+  // Shuffle naturally so it isn't a predictable A-B-C-D cycle; retry briefly to avoid long runs of 4+ identical letters.
+  let best = shuffle(bag);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const candidate = shuffle(bag);
+    let maxRun = 1;
+    let run = 1;
+    for (let i = 1; i < candidate.length; i += 1) {
+      if (candidate[i] === candidate[i - 1]) {
+        run += 1;
+        if (run > maxRun) maxRun = run;
+      } else {
+        run = 1;
+      }
+    }
+    best = candidate;
+    if (maxRun <= 3) break;
+  }
+  return best;
+}
+
+function randomizeRoundChoices(order: Item[]): Item[] {
+  // Group shuffleable MCQs by choice count (usually 4) so each group gets an evenly balanced, shuffled slot bag.
+  const bagsBySize = new Map<number, number[]>();
+  const sizesNeeded = new Map<number, number>();
+  for (const item of order) {
+    if (item.question.type !== "mcq" || item.question.choices.length < 2) continue;
+    if (item.question.choices.some((c) => POSITIONAL_CHOICE_RE.test(c))) continue;
+    const len = item.question.choices.length;
+    sizesNeeded.set(len, (sizesNeeded.get(len) ?? 0) + 1);
+  }
+  for (const [len, total] of sizesNeeded.entries()) {
+    bagsBySize.set(len, buildBalancedSlotBag(total, len));
+  }
+
+  return order.map((item) => {
+    if (item.question.type !== "mcq" || item.question.choices.length < 2) return item;
+    if (item.question.choices.some((c) => POSITIONAL_CHOICE_RE.test(c))) return item;
+
+    const choices = item.question.choices;
+    const bag = bagsBySize.get(choices.length);
+    const targetSlot = bag && bag.length > 0 ? bag.pop()! : Math.floor(Math.random() * choices.length);
+    const correctIndex = choices.findIndex((c) => c === item.question.answer);
+    if (correctIndex === -1) {
+      return { ...item, question: { ...item.question, choices: shuffle(choices) } };
+    }
+    const correctText = choices[correctIndex]!;
+    const distractors = shuffle(choices.filter((_, idx) => idx !== correctIndex));
+    const placed: string[] = [];
+    let dIdx = 0;
+    for (let slot = 0; slot < choices.length; slot += 1) {
+      placed.push(slot === targetSlot ? correctText : distractors[dIdx++]!);
+    }
+    return {
+      ...item,
+      question: {
+        ...item.question,
+        choices: placed,
+      },
+    };
+  });
 }
 
 function label(type: Question["type"]): string {
@@ -36,6 +205,7 @@ export function Quiz() {
   const [source, setSource] = useState<string>(initialSource);
   const [mode, setMode] = useState<Mode>("set");
   const [count, setCount] = useState(study.settings.count);
+  const [questionMode, setQuestionMode] = useState<QuestionMode>(study.settings.questionMode);
   const [phase, setPhase] = useState<Phase>("pick");
   const [items, setItems] = useState<Item[]>([]);
   const [index, setIndex] = useState(0);
@@ -43,10 +213,32 @@ export function Quiz() {
   const [records, setRecords] = useState<AnswerRecord[]>([]);
   const [startedAt, setStartedAt] = useState(0);
   const [saved, setSaved] = useState(false);
+  const [pausedQuiz, setPausedQuiz] = useState<PausedQuiz | null>(() => loadPausedQuiz());
 
   useEffect(() => {
     return () => study.setLocked(false);
   }, [study.setLocked]);
+
+  useEffect(() => {
+    if ((phase === "ask" || phase === "reveal") && items.length > 0) {
+      const resumeIndex = phase === "reveal" ? index + 1 : index;
+      if (resumeIndex < items.length) {
+        const snapshot: PausedQuiz = {
+          source,
+          mode,
+          count,
+          questionMode,
+          includeId: questionMode === "all" || questionMode === "short",
+          items,
+          index: resumeIndex,
+          records: records.slice(0, resumeIndex),
+          startedAt,
+          savedAt: Date.now(),
+        };
+        savePausedQuiz(snapshot);
+      }
+    }
+  }, [phase, source, mode, count, questionMode, items, index, records, startedAt]);
 
   // If the selected deck was deleted, fall back to "all"
   const safeSource =
@@ -64,7 +256,22 @@ export function Quiz() {
     () => dueQuestionIds(study.attempts, study.decks, safeSource, study.seatName),
     [study.attempts, study.decks, safeSource, study.seatName],
   );
-  const pool = mode === "due" ? base.filter((item) => dueIds.has(item.question.id)) : base;
+  const typedBase = useMemo(
+    () => base.filter((item) => matchesQuestionMode(item.question.type, questionMode)),
+    [base, questionMode],
+  );
+  const pool = mode === "due" ? typedBase.filter((item) => dueIds.has(item.question.id)) : typedBase;
+  const hiddenCount = base.length - typedBase.length;
+  const lastSeen = useMemo(
+    () => buildLastSeenMap(study.attempts, safeSource, study.seatName),
+    [study.attempts, safeSource, study.seatName],
+  );
+  const unseenCount = useMemo(
+    () => pool.filter((item) => !lastSeen.has(item.question.id)).length,
+    [pool, lastSeen],
+  );
+  const activeModeInfo =
+    QUESTION_MODES.find((entry) => entry.id === questionMode) ?? QUESTION_MODES[0]!;
 
   function startRound(order: Item[]) {
     setItems(order);
@@ -78,7 +285,9 @@ export function Quiz() {
   }
 
   function begin() {
-    const order = shuffle(pool).slice(0, count === 0 ? pool.length : Math.min(count, pool.length));
+    const order = randomizeRoundChoices(selectUnseenFirst(pool, count, lastSeen));
+    clearPausedQuiz();
+    setPausedQuiz(null);
     startRound(order);
   }
 
@@ -109,6 +318,8 @@ export function Quiz() {
   async function finish(nextRecords: AnswerRecord[]) {
     if (saved) return;
     setSaved(true);
+    clearPausedQuiz();
+    setPausedQuiz(null);
     const titles = [...new Set(items.map((item) => item.deckTitle))];
     const attempt: Attempt = {
       id: crypto.randomUUID(),
@@ -129,10 +340,53 @@ export function Quiz() {
   }
 
   function leave() {
+    const resumeIndex = phase === "reveal" ? index + 1 : index;
+    if (items.length > 0 && resumeIndex < items.length) {
+      const snapshot: PausedQuiz = {
+        source,
+        mode,
+        count,
+        questionMode,
+        includeId: questionMode === "all" || questionMode === "short",
+        items,
+        index: resumeIndex,
+        records: records.slice(0, resumeIndex),
+        startedAt,
+        savedAt: Date.now(),
+      };
+      savePausedQuiz(snapshot);
+      setPausedQuiz(snapshot);
+      study.setNotice(`Saved your spot at question ${resumeIndex + 1} of ${items.length}.`);
+    } else {
+      clearPausedQuiz();
+      setPausedQuiz(null);
+    }
     setPhase("pick");
     setItems([]);
     setRecords([]);
     study.setLocked(false);
+  }
+
+  function resumePaused() {
+    if (!pausedQuiz) return;
+    setSource(pausedQuiz.source);
+    setMode(pausedQuiz.mode);
+    setCount(pausedQuiz.count);
+    setQuestionMode(pausedQuiz.questionMode ?? (pausedQuiz.includeId ? "all" : "mcq-tf"));
+    setItems(pausedQuiz.items);
+    setIndex(pausedQuiz.index);
+    setRecords(pausedQuiz.records);
+    setStartedAt(pausedQuiz.startedAt);
+    setGiven("");
+    setSaved(false);
+    study.setLocked(true);
+    setPhase("ask");
+  }
+
+  function discardPausedAndStartOver() {
+    clearPausedQuiz();
+    setPausedQuiz(null);
+    study.setNotice("Cleared unfinished quiz. Pick your settings to start over.");
   }
 
   function retryMissed() {
@@ -141,7 +395,7 @@ export function Quiz() {
       return item && !record.correct ? [item] : [];
     });
     if (missed.length === 0) return;
-    startRound(missed);
+    startRound(randomizeRoundChoices(shuffle(missed)));
   }
 
   useEffect(() => {
@@ -196,6 +450,28 @@ export function Quiz() {
             Due questions track only what {study.seatName} missed last time. Shorter decks just use every question available.
           </p>
         </header>
+        {pausedQuiz ? (
+          <section className="flex flex-col gap-3 rounded-2xl border border-accent bg-sheet p-4">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-accent">Unfinished round</p>
+              <p className="mt-1 font-serif text-xl text-ink">
+                Question {pausedQuiz.index + 1} of {pausedQuiz.items.length}
+              </p>
+              <p className="text-sm text-muted">
+                {pausedQuiz.records.length} answered ·{" "}
+                {[...new Set(pausedQuiz.items.map((item) => item.deckTitle))].length === 1
+                  ? pausedQuiz.items[0]?.deckTitle
+                  : "Whole desk"}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={resumePaused}>Continue where I left off</Button>
+              <Button variant="ghost" onClick={discardPausedAndStartOver}>
+                Start over
+              </Button>
+            </div>
+          </section>
+        ) : null}
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">Which questions</legend>
           <div className="flex flex-col gap-2">
@@ -203,7 +479,7 @@ export function Quiz() {
               on={mode === "set"}
               onClick={() => setMode("set")}
               label="Whole set"
-              detail={`${base.length} questions`}
+              detail={`${typedBase.length} questions`}
             />
             <Choice
               on={mode === "due"}
@@ -250,13 +526,49 @@ export function Quiz() {
             </Button>
           </div>
         </fieldset>
+        <label className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-ink">Question types</span>
+          <select
+            value={questionMode}
+            onChange={(event) => {
+              const next = event.target.value as QuestionMode;
+              setQuestionMode(next);
+              void study.patchSettings({
+                questionMode: next,
+                includeIdentification: next === "all" || next === "short",
+              });
+            }}
+            aria-label="Question types"
+            className={fieldClass}
+          >
+            {QUESTION_MODES.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-muted">
+            {hiddenCount > 0
+              ? `${activeModeInfo.hint} · ${typedBase.length} matching, ${hiddenCount} skipped`
+              : `${activeModeInfo.hint} · ${typedBase.length} matching`}
+          </span>
+        </label>
         <Button onClick={begin} disabled={pool.length === 0}>
           {pool.length === 0
             ? mode === "due"
               ? "Nothing due yet"
-              : "This source has no questions"
+              : hiddenCount > 0
+                ? "No questions match this type — pick another"
+                : "This source has no questions"
             : `Start round (${Math.min(count === 0 ? pool.length : count, pool.length)})`}
         </Button>
+        {pool.length > 0 && count !== 0 && pool.length > count ? (
+          <p className="-mt-3 text-center text-xs text-muted">
+            {unseenCount > 0
+              ? `${unseenCount} unseen question${unseenCount === 1 ? "" : "s"} prioritized first; remaining ${pool.length - unseenCount} rotate back in on future rounds.`
+              : `All ${pool.length} questions seen — oldest-seen questions rotate back in first.`}
+          </p>
+        ) : null}
       </div>
     );
   }

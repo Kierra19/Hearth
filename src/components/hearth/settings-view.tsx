@@ -5,11 +5,13 @@ import { extractString } from "@/lib/study/text";
 import { resolveThemeColors, THEME_PRESETS } from "@/lib/study/themes";
 import { UpdateModal } from "@/components/hearth/update-modal";
 import {
+  APP_RELEASE_DATE,
   APP_VERSION,
   checkForAppUpdate,
   clearSkippedVersion,
   CURRENT_RELEASE_NOTES,
   getSkippedVersion,
+  getUpdateLog,
   installPendingUpdate,
   parseReleaseNotes,
   PREVIEW_UPDATE_NOTES,
@@ -17,7 +19,7 @@ import {
   type UpdateInfo,
   type UpdateStatus,
 } from "@/lib/study/updater";
-import { defaultThemeColors, QUIZ_LENGTHS, type ThemeColors } from "@/lib/study/types";
+import { defaultThemeColors, QUESTION_MODES, QUIZ_LENGTHS, type QuestionMode, type ThemeColors } from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
 import { Button, Field, fieldClass } from "@/components/hearth/ui";
 
@@ -246,9 +248,15 @@ export function SettingsView() {
               {count}
             </Button>
           ))}
+          <Button
+            variant={study.settings.count === 0 ? "primary" : "ghost"}
+            onClick={() => void study.patchSettings({ count: 0 })}
+          >
+            All
+          </Button>
         </div>
         <p className="text-sm text-muted">
-          Shorter banks just use every question available, up to 400 stored questions per deck.
+          Sets your default round size regardless of how many questions are inside the imported JSON. Larger banks automatically rotate unseen questions first.
         </p>
       </div>
 
@@ -271,6 +279,31 @@ export function SettingsView() {
           />
         </span>
       </button>
+
+      <label className="flex flex-col gap-2">
+        <span className="text-sm font-medium">Default question types</span>
+        <select
+          value={study.settings.questionMode}
+          onChange={(event) => {
+            const next = event.target.value as QuestionMode;
+            void study.patchSettings({
+              questionMode: next,
+              includeIdentification: next === "all" || next === "short",
+            });
+          }}
+          aria-label="Default question types"
+          className={fieldClass}
+        >
+          {QUESTION_MODES.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
+        <span className="text-sm text-muted">
+          Choose Mixed, Multiple choice only, True / False only, or Identification only.
+        </span>
+      </label>
 
       <section className="flex flex-col gap-3 border-t border-line pt-6">
         <h2 className="font-serif text-2xl">Backup &amp; sharing</h2>
@@ -386,6 +419,7 @@ export function SettingsView() {
                 mode: "whats-new",
                 update: {
                   version: APP_VERSION,
+                  date: APP_RELEASE_DATE,
                   notes: CURRENT_RELEASE_NOTES,
                   sections: parseReleaseNotes(CURRENT_RELEASE_NOTES),
                 },
@@ -400,7 +434,8 @@ export function SettingsView() {
               setModalState({
                 mode: "preview",
                 update: {
-                  version: "1.1.0",
+                  version: "1.0.2",
+                  date: APP_RELEASE_DATE,
                   notes: PREVIEW_UPDATE_NOTES,
                   sections: parseReleaseNotes(PREVIEW_UPDATE_NOTES),
                 },
@@ -446,6 +481,7 @@ export function SettingsView() {
         <UpdateModal
           update={modalState.update}
           mode={modalState.mode}
+          history={modalState.mode === "whats-new" ? getUpdateLog() : undefined}
           installing={updateStatus.state === "installing"}
           progress={updateStatus.state === "installing" ? updateStatus.progress : undefined}
           onUpdateNow={() => {

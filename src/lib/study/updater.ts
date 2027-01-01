@@ -1,6 +1,10 @@
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.0.1";
+export const APP_RELEASE_DATE = "2027-01-01";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
+const UPDATE_LOG_KEY = "hearth:update-log";
+const MAX_LOG_ENTRIES = 200;
+const MAX_LOG_BYTES = 2_000_000; // 2 MB cap (1–4 MB range), prunes oldest 1–2 entries when reached.
 
 export type ChangelogSections = {
   added: string[];
@@ -9,8 +13,15 @@ export type ChangelogSections = {
   other: string[];
 };
 
+export type UpdateLogEntry = {
+  version: string;
+  date: string; // YYYY-MM-DD
+  notes: string;
+};
+
 export type UpdateInfo = {
   version: string;
+  date: string;
   notes: string;
   sections: ChangelogSections;
   releaseUrl?: string;
@@ -28,6 +39,17 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Optional "Include identification questions" toggle in Quiz setup and Settings (off by default for MCQ + True/False focus)
+- Update log organized by date and version with automatic cleanup of the oldest 1–2 logs if storage grows
+
+### Changed
+- External AI template and instructions now cover full reviewer/quiz craft and leave identification questions opt-in
+- Randomized MCQ example choice placement in the JSON template
+
+### Fixed
+- Shuffled MCQ answer choices on every quiz round and Retry missed round (keeping positional choices like "All of the above" intact)`;
+
+export const V1_0_0_RELEASE_NOTES = `### Added
 - Startup profile picker for Drei and Nikki with seat-isolated Due queues and Topics slipping
 - Appearance presets (Hearth, HoF · Flamescion, Dottore, Matcha, Midnight) plus live custom color pickers
 - 100% offline note-to-deck compiler for .txt, .md, .html, .csv, and pasted notes
@@ -45,9 +67,14 @@ export const CURRENT_RELEASE_NOTES = `### Added
 - Duplicate-safe quiz choice keys and Enter key submission on MCQ/TF
 - XSS-safe HTML reviewer exports`;
 
+export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
+  { version: "1.0.1", date: "2027-01-01", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.0", date: "2027-01-01", notes: V1_0_0_RELEASE_NOTES },
+];
+
 export const PREVIEW_UPDATE_NOTES = `### Added
 - Direct GitHub Releases check on launch with Skip this version, Later, and Update now
-- Categorized changelog list showing Added, Changed, and Fixed items for each release
+- Date-then-version update log with automatic pruning of the oldest entries when needed
 
 ### Changed
 - Hearth still runs 100% offline; update checks fail silently if you have no Wi-Fi
@@ -57,6 +84,84 @@ export const PREVIEW_UPDATE_NOTES = `### Added
 
 function isTauriDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export function normalizeDate(raw?: string | null): string {
+  if (!raw) return APP_RELEASE_DATE;
+  const match = raw.match(/^\d{4}-\d{2}-\d{2}/);
+  return match ? match[0] : APP_RELEASE_DATE;
+}
+
+function compareSemverDesc(a: string, b: string): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (pb[i] ?? 0) - (pa[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function sortAndPruneLog(entries: UpdateLogEntry[]): UpdateLogEntry[] {
+  const deduped = new Map<string, UpdateLogEntry>();
+  for (const entry of entries) {
+    if (!entry.version) continue;
+    deduped.set(entry.version, {
+      version: entry.version,
+      date: normalizeDate(entry.date),
+      notes: entry.notes,
+    });
+  }
+
+  const sorted = [...deduped.values()].sort((a, b) => {
+    const dateCmp = b.date.localeCompare(a.date);
+    if (dateCmp !== 0) return dateCmp;
+    return compareSemverDesc(a.version, b.version);
+  });
+
+  // Drop the oldest 1–2 logs whenever count or serialized byte size exceeds budget.
+  let trimmed = sorted.slice(0, MAX_LOG_ENTRIES);
+  while (trimmed.length > 1 && JSON.stringify(trimmed).length > MAX_LOG_BYTES) {
+    trimmed = trimmed.slice(0, Math.max(1, trimmed.length - (trimmed.length > 3 ? 2 : 1)));
+  }
+  return trimmed;
+}
+
+export function getUpdateLog(): UpdateLogEntry[] {
+  try {
+    const raw = window.localStorage.getItem(UPDATE_LOG_KEY);
+    if (!raw) {
+      const seeded = sortAndPruneLog(BUILTIN_UPDATE_LOG);
+      window.localStorage.setItem(UPDATE_LOG_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return sortAndPruneLog(BUILTIN_UPDATE_LOG);
+    const merged = sortAndPruneLog([...BUILTIN_UPDATE_LOG, ...(parsed as UpdateLogEntry[])]);
+    window.localStorage.setItem(UPDATE_LOG_KEY, JSON.stringify(merged));
+    return merged;
+  } catch {
+    return sortAndPruneLog(BUILTIN_UPDATE_LOG);
+  }
+}
+
+export function recordUpdateLogEntry(entry: UpdateLogEntry): UpdateLogEntry[] {
+  const existing = getUpdateLog();
+  const next = sortAndPruneLog([entry, ...existing]);
+  try {
+    window.localStorage.setItem(UPDATE_LOG_KEY, JSON.stringify(next));
+  } catch {
+    // If quota is tight, drop the 2 oldest entries and retry once.
+    const smaller = next.slice(0, Math.max(1, next.length - 2));
+    try {
+      window.localStorage.setItem(UPDATE_LOG_KEY, JSON.stringify(smaller));
+      return smaller;
+    } catch {
+      return smaller;
+    }
+  }
+  return next;
 }
 
 export function getSkippedVersion(): string | null {
@@ -171,6 +276,7 @@ export function parseReleaseNotes(raw: string): ChangelogSections {
 type RawGitHubReleaseInfo = {
   version: string;
   notes: string;
+  publishedAt?: string | null;
   releaseUrl: string;
   downloadUrl: string | null;
   assetName: string | null;
@@ -191,7 +297,19 @@ export async function checkForAppUpdate(options?: {
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const release = await invoke<RawGitHubReleaseInfo | null>("check_github_release");
-    if (!release || !isNewerVersion(release.version, APP_VERSION)) {
+    if (!release) {
+      pendingRelease = null;
+      return { state: "up-to-date" };
+    }
+
+    const date = normalizeDate(release.publishedAt);
+    recordUpdateLogEntry({
+      version: release.version,
+      date,
+      notes: release.notes,
+    });
+
+    if (!isNewerVersion(release.version, APP_VERSION)) {
       pendingRelease = null;
       return { state: "up-to-date" };
     }
@@ -199,6 +317,7 @@ export async function checkForAppUpdate(options?: {
     const skipped = getSkippedVersion() === release.version;
     const update: UpdateInfo = {
       version: release.version,
+      date,
       notes: release.notes,
       sections: parseReleaseNotes(release.notes),
       releaseUrl: release.releaseUrl,
