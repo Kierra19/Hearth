@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default offline capabilities plus optional GitHub Releases updater for Hearth",
-  "windows": ["main"],
-  "permissions": ["core:default", "updater:default", "process:default"]
+  "description": "Offline desktop capabilities for Hearth",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "process:default"
+  ]
 }

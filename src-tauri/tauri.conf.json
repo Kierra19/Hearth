@@ -27,18 +27,12 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis",
-      "msi"
+      "nsis"
     ],
-    "createUpdaterArtifacts": true,
-    "icon": []
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "REPLACE_WITH_CONTENTS_OF_hearth.key.pub",
-      "endpoints": [
-        "https://github.com/Kierra19/Hearth/releases/latest/download/latest.json"
-      ]
-    }
+    "createUpdaterArtifacts": false,
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
   }
 }
