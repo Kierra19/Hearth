@@ -39,18 +39,28 @@ export function Reader() {
           </Button>
           <Button
             variant="ghost"
-            onClick={() =>
-              downloadText(`${slug(deck.title)}.json`, deckJson(deck), "application/json")
-            }
+            onClick={() => {
+              const filename = `${slug(deck.title)}.json`;
+              void downloadText(filename, deckJson(deck), "application/json")
+                .then((outcome) => {
+                  if (outcome === "saved") study.setNotice(`Saved ${filename}.`);
+                })
+                .catch(() => study.setNotice("Could not save that deck JSON."));
+            }}
           >
             <Share2 className="size-4" aria-hidden="true" />
             Export deck JSON
           </Button>
           <Button
             variant="ghost"
-            onClick={() =>
-              downloadText(`${slug(deck.title)}-reviewer.html`, reviewerHtml(deck), "text/html")
-            }
+            onClick={() => {
+              const filename = `${slug(deck.title)}-reviewer.html`;
+              void downloadText(filename, reviewerHtml(deck), "text/html")
+                .then((outcome) => {
+                  if (outcome === "saved") study.setNotice(`Saved ${filename}.`);
+                })
+                .catch(() => study.setNotice("Could not save that HTML reviewer."));
+            }}
           >
             <Download className="size-4" aria-hidden="true" />
             Download HTML reviewer

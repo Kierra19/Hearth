@@ -3,7 +3,20 @@ import { downloadText } from "@/lib/study/export-html";
 import { TEMPLATE_JSON, TEMPLATE_TXT } from "@/lib/study/template";
 import { extractString } from "@/lib/study/text";
 import { resolveThemeColors, THEME_PRESETS } from "@/lib/study/themes";
-import { APP_VERSION, checkForAppUpdate, installPendingUpdate, type UpdateStatus } from "@/lib/study/updater";
+import { UpdateModal } from "@/components/hearth/update-modal";
+import {
+  APP_VERSION,
+  checkForAppUpdate,
+  clearSkippedVersion,
+  CURRENT_RELEASE_NOTES,
+  getSkippedVersion,
+  installPendingUpdate,
+  parseReleaseNotes,
+  PREVIEW_UPDATE_NOTES,
+  skipVersion,
+  type UpdateInfo,
+  type UpdateStatus,
+} from "@/lib/study/updater";
 import { defaultThemeColors, QUIZ_LENGTHS, type ThemeColors } from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
 import { Button, Field, fieldClass } from "@/components/hearth/ui";
@@ -22,19 +35,28 @@ export function SettingsView() {
   const [armed, setArmed] = useState(false);
   const [wiping, setWiping] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: "idle" });
+  const [modalState, setModalState] = useState<{ mode: "available" | "whats-new" | "preview"; update: UpdateInfo } | null>(null);
+  const [skippedVer, setSkippedVer] = useState<string | null>(() => getSkippedVersion());
 
   async function handleCheckUpdate() {
     setUpdateStatus({ state: "checking" });
-    const status = await checkForAppUpdate();
+    const status = await checkForAppUpdate({ respectSkipped: false });
     setUpdateStatus(status);
+    if (status.state === "available") {
+      setModalState({ mode: "available", update: status.update });
+    }
   }
 
-  async function handleInstallUpdate() {
-    setUpdateStatus({ state: "installing", progress: "Starting download…" });
+  async function handleInstallUpdate(update: UpdateInfo) {
+    setUpdateStatus({ state: "installing", progress: "Starting download…", update });
     const result = await installPendingUpdate((progress) => {
-      setUpdateStatus({ state: "installing", progress });
-    });
-    if (!result.ok) {
+      setUpdateStatus({ state: "installing", progress, update });
+    }, update);
+    setModalState(null);
+    if (result.ok) {
+      setUpdateStatus({ state: "available", update });
+      study.setNotice(result.message);
+    } else {
       setUpdateStatus({ state: "unavailable", message: result.message });
     }
   }
@@ -258,22 +280,23 @@ export function SettingsView() {
         <div className="flex flex-wrap gap-2">
           <Button
             variant="ghost"
-            onClick={() =>
-              downloadText(
-                "hearth-backup.json",
-                JSON.stringify(
-                  {
-                    version: 1,
-                    decks: study.decks,
-                    attempts: study.attempts,
-                    settings: study.settings,
-                  },
-                  null,
-                  2,
-                ),
-                "application/json",
-              )
-            }
+            onClick={() => {
+              const payload = JSON.stringify(
+                {
+                  version: 1,
+                  decks: study.decks,
+                  attempts: study.attempts,
+                  settings: study.settings,
+                },
+                null,
+                2,
+              );
+              void downloadText("hearth-backup.json", payload, "application/json")
+                .then((outcome) => {
+                  if (outcome === "saved") study.setNotice("Saved hearth-backup.json.");
+                })
+                .catch(() => study.setNotice("Could not save the backup file."));
+            }}
           >
             Download backup
           </Button>
@@ -314,13 +337,25 @@ export function SettingsView() {
         <div className="flex flex-wrap gap-2">
           <Button
             variant="ghost"
-            onClick={() => downloadText("hearth-template.json", TEMPLATE_JSON, "application/json")}
+            onClick={() => {
+              void downloadText("hearth-template.json", TEMPLATE_JSON, "application/json")
+                .then((outcome) => {
+                  if (outcome === "saved") study.setNotice("Saved hearth-template.json.");
+                })
+                .catch(() => study.setNotice("Could not save hearth-template.json."));
+            }}
           >
             Download JSON template
           </Button>
           <Button
             variant="ghost"
-            onClick={() => downloadText("hearth-instructions.txt", TEMPLATE_TXT, "text/plain")}
+            onClick={() => {
+              void downloadText("hearth-instructions.txt", TEMPLATE_TXT, "text/plain")
+                .then((outcome) => {
+                  if (outcome === "saved") study.setNotice("Saved hearth-instructions.txt.");
+                })
+                .catch(() => study.setNotice("Could not save hearth-instructions.txt."));
+            }}
           >
             Download instructions
           </Button>
@@ -332,7 +367,7 @@ export function SettingsView() {
           <div>
             <h2 className="font-serif text-2xl">Updates</h2>
             <p className="text-sm text-muted">
-              Hearth v{APP_VERSION}. Studying always works offline — updates only check GitHub Releases when you click.
+              Hearth v{APP_VERSION}. Studying always works offline — launch checks stay silent if you have no Wi-Fi or skip a version.
             </p>
           </div>
         </div>
@@ -344,19 +379,60 @@ export function SettingsView() {
           >
             {updateStatus.state === "checking" ? "Checking…" : "Check for updates"}
           </Button>
+          <Button
+            variant="ghost"
+            onClick={() =>
+              setModalState({
+                mode: "whats-new",
+                update: {
+                  version: APP_VERSION,
+                  notes: CURRENT_RELEASE_NOTES,
+                  sections: parseReleaseNotes(CURRENT_RELEASE_NOTES),
+                },
+              })
+            }
+          >
+            What&apos;s new
+          </Button>
+          <Button
+            variant="quiet"
+            onClick={() =>
+              setModalState({
+                mode: "preview",
+                update: {
+                  version: "1.1.0",
+                  notes: PREVIEW_UPDATE_NOTES,
+                  sections: parseReleaseNotes(PREVIEW_UPDATE_NOTES),
+                },
+              })
+            }
+          >
+            Preview update popup
+          </Button>
           {updateStatus.state === "available" ? (
-            <Button onClick={() => void handleInstallUpdate()}>
-              Download &amp; restart (v{updateStatus.version})
+            <Button onClick={() => setModalState({ mode: "available", update: updateStatus.update })}>
+              View v{updateStatus.update.version}
             </Button>
           ) : null}
         </div>
+        {skippedVer ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+            <span>Skipped v{skippedVer} on launch.</span>
+            <button
+              type="button"
+              className="font-medium text-accent underline-offset-2 hover:underline"
+              onClick={() => {
+                clearSkippedVersion();
+                setSkippedVer(null);
+                study.setNotice(`Cleared skip for v${skippedVer}.`);
+              }}
+            >
+              Reset skip
+            </button>
+          </div>
+        ) : null}
         {updateStatus.state === "up-to-date" ? (
           <p className="text-sm text-good">You are on the latest version (v{APP_VERSION}).</p>
-        ) : null}
-        {updateStatus.state === "available" && updateStatus.notes ? (
-          <p className="rounded-xl border border-line bg-sheet px-4 py-3 text-sm text-ink">
-            {updateStatus.notes}
-          </p>
         ) : null}
         {updateStatus.state === "installing" ? (
           <p className="text-sm text-muted">{updateStatus.progress}</p>
@@ -365,6 +441,31 @@ export function SettingsView() {
           <p className="text-sm text-muted">{updateStatus.message}</p>
         ) : null}
       </section>
+
+      {modalState ? (
+        <UpdateModal
+          update={modalState.update}
+          mode={modalState.mode}
+          installing={updateStatus.state === "installing"}
+          progress={updateStatus.state === "installing" ? updateStatus.progress : undefined}
+          onUpdateNow={() => {
+            if (modalState.mode === "preview") {
+              setModalState(null);
+              return;
+            }
+            void handleInstallUpdate(modalState.update);
+          }}
+          onSkipVersion={() => {
+            if (modalState.mode === "available") {
+              skipVersion(modalState.update.version);
+              setSkippedVer(modalState.update.version);
+              study.setNotice(`Skipped v${modalState.update.version}.`);
+            }
+            setModalState(null);
+          }}
+          onDismiss={() => setModalState(null)}
+        />
+      ) : null}
 
       <section className="flex flex-col gap-3 rounded-2xl border border-bad bg-bad-soft p-4">
         <h2 className="font-serif text-2xl text-bad">Factory wipe</h2>

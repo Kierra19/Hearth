@@ -178,9 +178,14 @@ export function Library() {
                   </Button>
                   <Button
                     variant="ghost"
-                    onClick={() =>
-                      downloadText(`${slug(deck.title)}.json`, deckJson(deck), "application/json")
-                    }
+                    onClick={() => {
+                      const filename = `${slug(deck.title)}.json`;
+                      void downloadText(filename, deckJson(deck), "application/json")
+                        .then((outcome) => {
+                          if (outcome === "saved") study.setNotice(`Saved ${filename}.`);
+                        })
+                        .catch(() => study.setNotice("Could not save that deck file."));
+                    }}
                     title="Export this deck as JSON to send to your partner"
                   >
                     <Download className="size-4" aria-hidden="true" />

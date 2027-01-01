@@ -65,14 +65,61 @@ export function deckJson(deck: Deck): string {
   return JSON.stringify(deck, null, 2);
 }
 
-export function downloadText(filename: string, content: string, type: string): void {
+export type SaveOutcome = "saved" | "cancelled";
+
+function isTauriDesktop(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+function filtersFor(filename: string): { name: string; extensions: string[] }[] {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".json")) {
+    return [{ name: "JSON file", extensions: ["json"] }];
+  }
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+    return [{ name: "HTML document", extensions: ["html", "htm"] }];
+  }
+  if (lower.endsWith(".txt")) {
+    return [{ name: "Text file", extensions: ["txt"] }];
+  }
+  return [{ name: "All files", extensions: ["*"] }];
+}
+
+function browserDownload(filename: string, content: string, type: string): void {
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  // Defer revoking so slower browsers/WebView2 don't cancel the blob download mid-stream.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function downloadText(
+  filename: string,
+  content: string,
+  type: string,
+): Promise<SaveOutcome> {
+  if (isTauriDesktop()) {
+    const [{ save }, { writeTextFile }] = await Promise.all([
+      import("@tauri-apps/plugin-dialog"),
+      import("@tauri-apps/plugin-fs"),
+    ]);
+    const targetPath = await save({
+      defaultPath: filename,
+      filters: filtersFor(filename),
+    });
+    if (!targetPath) {
+      return "cancelled";
+    }
+    await writeTextFile(targetPath, content);
+    return "saved";
+  }
+  browserDownload(filename, content, type);
+  return "saved";
 }
 
 export function slug(value: string): string {

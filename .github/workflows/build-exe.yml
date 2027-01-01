@@ -33,6 +33,9 @@ jobs:
         run: npm install
 
       - name: Build Windows EXE (NSIS installer)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri:build -- --bundles nsis
 
       - name: Upload build artifacts
@@ -51,4 +54,6 @@ jobs:
           body: "Download the Windows installer (`Hearth_*_x64-setup.exe`) below to install or update Hearth."
           files: |
             src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
             src-tauri/target/release/hearth-offline.exe
+          fail_on_unmatched_files: false

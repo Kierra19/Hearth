@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { BarChart3, BookOpen, CircleHelp, Library, LogOut, Settings } from "lucide-react";
 import { StudyProvider, useStudy } from "@/components/hearth/study-context";
 import { Library as LibraryView } from "@/components/hearth/library";
@@ -6,7 +7,14 @@ import { Reader } from "@/components/hearth/reader";
 import { Scores } from "@/components/hearth/scores";
 import { SettingsView } from "@/components/hearth/settings-view";
 import { Startup } from "@/components/hearth/startup";
+import { UpdateModal } from "@/components/hearth/update-modal";
 import { Notice } from "@/components/hearth/ui";
+import {
+  checkForAppUpdate,
+  installPendingUpdate,
+  skipVersion,
+  type UpdateInfo,
+} from "@/lib/study/updater";
 import type { View } from "@/lib/study/types";
 
 const NAV: { id: View; label: string; icon: typeof Library }[] = [
@@ -27,8 +35,53 @@ export function App() {
 
 function Root() {
   const study = useStudy();
-  if (!study.entered) return <Startup />;
-  return <Shell />;
+  const [startupUpdate, setStartupUpdate] = useState<UpdateInfo | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [progress, setProgress] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void checkForAppUpdate({ respectSkipped: true }).then((status) => {
+      if (active && status.state === "available") {
+        setStartupUpdate(status.update);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleStartupInstall() {
+    if (!startupUpdate) return;
+    setInstalling(true);
+    setProgress("Starting download…");
+    const result = await installPendingUpdate((label) => setProgress(label), startupUpdate);
+    setInstalling(false);
+    setProgress("");
+    setStartupUpdate(null);
+    study.setNotice(result.message);
+  }
+
+  return (
+    <>
+      {!study.entered ? <Startup /> : <Shell />}
+      {startupUpdate ? (
+        <UpdateModal
+          update={startupUpdate}
+          mode="available"
+          installing={installing}
+          progress={progress}
+          onUpdateNow={() => void handleStartupInstall()}
+          onSkipVersion={() => {
+            skipVersion(startupUpdate.version);
+            setStartupUpdate(null);
+            study.setNotice(`Skipped v${startupUpdate.version}. You can still install it anytime in Settings → Updates.`);
+          }}
+          onDismiss={() => setStartupUpdate(null)}
+        />
+      ) : null}
+    </>
+  );
 }
 
 function Shell() {
