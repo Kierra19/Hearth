@@ -47,7 +47,7 @@ fn sanitize_exe_name(raw: &str) -> String {
 #[tauri::command]
 async fn check_github_release() -> Result<Option<ReleaseInfo>, String> {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(15))
         .user_agent("Hearth-Offline-Study-App/1.0")
         .build()
         .map_err(|e| format!("Failed to initialize update client: {e}"))?;
@@ -57,7 +57,7 @@ async fn check_github_release() -> Result<Option<ReleaseInfo>, String> {
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .map_err(|e| format!("Could not reach GitHub Releases: {e}"))?;
+        .map_err(|e| if e.is_timeout() { "Request to GitHub Releases timed out (15s).".to_string() } else { format!("Could not reach GitHub Releases: {e}") })?;
 
     if resp.status().as_u16() == 404 {
         return Ok(None);

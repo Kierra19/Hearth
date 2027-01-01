@@ -335,11 +335,13 @@ export async function checkForAppUpdate(options?: {
       state: "available",
       update,
     };
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : typeof err === "string" ? err : "";
     return {
       state: "unavailable",
-      message:
-        "Could not reach GitHub Releases right now. Hearth still works fully offline — try again when connected.",
+      message: detail
+        ? `${detail} Hearth still works fully offline.`
+        : "Could not reach GitHub Releases right now. Hearth still works fully offline — try again when connected.",
     };
   }
 }
@@ -381,11 +383,13 @@ export async function installPendingUpdate(
       ok: false,
       message: "No installer file was attached to that GitHub Release yet.",
     };
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : typeof err === "string" ? err : "";
     return {
       ok: false,
-      message:
-        "Download failed. You can also grab the latest installer directly from GitHub Releases.",
+      message: detail
+        ? `${detail} You can also grab the latest installer directly from GitHub Releases.`
+        : "Download failed. You can also grab the latest installer directly from GitHub Releases.",
     };
   }
 }
