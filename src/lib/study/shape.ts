@@ -1,0 +1,230 @@
+import type { Attempt, Deck, Question, QuestionType, Section, Settings, ThemeColors, ThemePresetId } from "@/lib/study/types";
+import { defaultSettings, defaultThemeColors, MAX_QUESTIONS, MAX_SECTIONS, QUIZ_LENGTHS } from "@/lib/study/types";
+import { HEX_RE } from "@/lib/study/themes";
+
+export function clip(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+export function clipBlock(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\r/g, "").trim().slice(0, max);
+}
+
+function rec(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return null;
+}
+
+function strings(value: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    const text = clip(item, maxLen);
+    if (text) out.push(text);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function newId(prefix: string): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function asType(value: unknown, choices: string[]): QuestionType {
+  const raw = clip(value, 20).toLowerCase();
+  if (raw === "tf" || raw === "truefalse" || raw === "boolean") return "tf";
+  if (raw === "short" || raw === "text" || raw === "written") return "short";
+  if (raw === "mcq" || raw === "multiple" || raw === "choice") return "mcq";
+  if (choices.length >= 2) return "mcq";
+  return "short";
+}
+
+function cleanChoice(value: string): string {
+  return value.replace(/^[A-F][).:\-]\s+/i, "").trim();
+}
+
+export function toQuestion(input: unknown): Question | null {
+  const row = rec(input);
+  if (!row) return null;
+  const prompt = clip(row.prompt ?? row.question ?? row.q, 400);
+  if (prompt.length < 4) return null;
+  let choices = strings(row.choices ?? row.options ?? row.answers, 6, 180).map(cleanChoice);
+  const rawAnswer = row.answer ?? row.correct ?? row.solution;
+  let answer =
+    (typeof rawAnswer === "number" && choices[rawAnswer]
+      ? choices[rawAnswer]
+      : typeof rawAnswer === "boolean"
+        ? rawAnswer
+          ? "True"
+          : "False"
+        : clip(rawAnswer, 240)) ?? "";
+  const type = asType(row.type, choices);
+
+  if (type === "tf") {
+    choices = ["True", "False"];
+    const n = answer.toLowerCase();
+    if (n.startsWith("t") || n === "yes") answer = "True";
+    else if (n.startsWith("f") || n === "no") answer = "False";
+    else return null;
+  } else if (type === "mcq") {
+    const cleaned = cleanChoice(answer);
+    const exact = choices.find((choice) => choice.toLowerCase() === cleaned.toLowerCase());
+    if (exact) {
+      answer = exact;
+    } else if (/^[A-F]$/i.test(answer.trim())) {
+      const idx = answer.trim().toUpperCase().charCodeAt(0) - 65;
+      if (choices[idx]) answer = choices[idx]!;
+    } else {
+      answer = cleaned;
+    }
+    if (choices.length < 2 || !answer || !choices.includes(answer)) return null;
+  } else {
+    choices = [];
+    if (!answer) return null;
+  }
+
+  const id = clip(row.id, 80) || newId("q");
+  return {
+    id,
+    type,
+    topic: clip(row.topic ?? row.tag ?? row.section, 40) || "General",
+    prompt,
+    choices,
+    answer,
+    explanation: clip(row.explanation ?? row.reason ?? row.why, 400),
+  };
+}
+
+export function toSection(input: unknown): Section | null {
+  const row = rec(input);
+  if (!row) return null;
+  const heading = clip(row.heading ?? row.title ?? row.name, 80);
+  const summary = clipBlock(row.summary ?? row.body ?? row.text, 700);
+  const points = strings(row.points ?? row.bullets ?? row.keyPoints, 5, 180);
+  const remember = clip(row.remember ?? row.note ?? row.trap, 180);
+  if (!heading && !summary && points.length === 0) return null;
+  return {
+    id: clip(row.id, 80) || newId("s"),
+    heading: heading || "Notes",
+    summary,
+    points,
+    remember,
+  };
+}
+
+export function toDeck(input: unknown, fallbackTitle: string): Deck | null {
+  const row = rec(input);
+  if (!row) return null;
+  const sections = (Array.isArray(row.sections) ? row.sections : [])
+    .map(toSection)
+    .filter((section): section is Section => Boolean(section))
+    .slice(0, MAX_SECTIONS);
+  const rawQuestions = Array.isArray(row.questions)
+    ? row.questions
+    : Array.isArray(row.quiz)
+      ? row.quiz
+      : [];
+  const questions = rawQuestions
+    .map(toQuestion)
+    .filter((question): question is Question => Boolean(question))
+    .slice(0, MAX_QUESTIONS);
+  const overview = clipBlock(row.overview ?? row.summary ?? "", 800);
+  if (sections.length === 0 && questions.length === 0 && !overview) return null;
+  if (sections.length === 0 && (overview || questions.length > 0)) {
+    sections.push({
+      id: newId("s"),
+      heading: clip(row.title, 80) || fallbackTitle || "Reviewer",
+      summary: overview || "Imported question bank.",
+      points: [],
+      remember: "",
+    });
+  }
+  const now = Date.now();
+  return {
+    id: clip(row.id, 80) || newId("deck"),
+    title: clip(row.title ?? row.name, 80) || fallbackTitle || "Untitled deck",
+    subject: clip(row.subject ?? row.topic, 40) || "General",
+    overview: overview || sections[0]?.summary || "",
+    sourceName: clip(row.sourceName ?? row.source, 180) || fallbackTitle,
+    createdAt: typeof row.createdAt === "number" ? row.createdAt : now,
+    updatedAt: now,
+    sections,
+    questions,
+  };
+}
+
+export function toAttempt(input: unknown): Attempt | null {
+  const row = rec(input);
+  if (!row) return null;
+  const answers = Array.isArray(row.answers) ? row.answers : [];
+  const clean = answers
+    .map((item) => {
+      const answer = rec(item);
+      if (!answer) return null;
+      const questionId = clip(answer.questionId, 80);
+      if (!questionId) return null;
+      return {
+        questionId,
+        given: clip(answer.given, 240),
+        correct: Boolean(answer.correct),
+      };
+    })
+    .filter((item): item is Attempt["answers"][number] => Boolean(item))
+    .slice(0, MAX_QUESTIONS);
+  const total = typeof row.total === "number" ? row.total : clean.length;
+  const score = typeof row.score === "number" ? row.score : clean.filter((item) => item.correct).length;
+  if (!total) return null;
+  return {
+    id: clip(row.id, 80) || newId("try"),
+    deckId: clip(row.deckId, 80) || "deck",
+    deckTitle: clip(row.deckTitle, 80) || "Deck",
+    seat: clip(row.seat, 40) || "You",
+    startedAt: typeof row.startedAt === "number" ? row.startedAt : Date.now(),
+    finishedAt: typeof row.finishedAt === "number" ? row.finishedAt : Date.now(),
+    score,
+    total,
+    answers: clean,
+  };
+}
+
+const VALID_PRESETS = new Set<ThemePresetId>(["hearth", "hof", "dottore", "sage", "midnight", "custom"]);
+
+function hexOr(value: unknown, fallback: string): string {
+  return typeof value === "string" && HEX_RE.test(value) ? value.toLowerCase() : fallback;
+}
+
+function toThemeColors(input: unknown): ThemeColors {
+  const row = rec(input);
+  if (!row) return { ...defaultThemeColors };
+  return {
+    paper: hexOr(row.paper, defaultThemeColors.paper),
+    sheet: hexOr(row.sheet, defaultThemeColors.sheet),
+    ink: hexOr(row.ink, defaultThemeColors.ink),
+    cover: hexOr(row.cover, defaultThemeColors.cover),
+    accent: hexOr(row.accent, defaultThemeColors.accent),
+  };
+}
+
+export function toSettings(input: unknown): Settings {
+  const row = rec(input);
+  if (!row) return { ...defaultSettings, customColors: { ...defaultThemeColors } };
+  const count = typeof row.count === "number" ? row.count : defaultSettings.count;
+  const presetRaw = typeof row.themePreset === "string" ? row.themePreset : "hearth";
+  const themePreset: ThemePresetId = VALID_PRESETS.has(presetRaw as ThemePresetId)
+    ? (presetRaw as ThemePresetId)
+    : "hearth";
+  return {
+    you: clip(row.you, 32) || defaultSettings.you,
+    partner: clip(row.partner, 32) || defaultSettings.partner,
+    seat: row.seat === "partner" ? "partner" : "you",
+    reveal: typeof row.reveal === "boolean" ? row.reveal : true,
+    count: QUIZ_LENGTHS.includes(count as (typeof QUIZ_LENGTHS)[number]) ? count : defaultSettings.count,
+    themePreset,
+    customColors: toThemeColors(row.customColors),
+  };
+}

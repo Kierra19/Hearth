@@ -1,0 +1,431 @@
+import { useEffect, useMemo, useState } from "react";
+import { isCorrect } from "@/lib/study/grade";
+import { dueQuestionIds } from "@/lib/study/due";
+import type { AnswerRecord, Attempt, Question } from "@/lib/study/types";
+import { QUIZ_LENGTHS } from "@/lib/study/types";
+import { useStudy } from "@/components/hearth/study-context";
+import { Button, fieldClass } from "@/components/hearth/ui";
+
+type Item = { deckId: string; deckTitle: string; question: Question };
+type Phase = "pick" | "ask" | "reveal" | "done";
+type Mode = "set" | "due";
+
+function shuffle<T>(list: T[]): T[] {
+  const next = [...list];
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const swap = next[i]!;
+    next[i] = next[j]!;
+    next[j] = swap;
+  }
+  return next;
+}
+
+function label(type: Question["type"]): string {
+  if (type === "tf") return "True or false";
+  if (type === "short") return "Short answer";
+  return "Choice";
+}
+
+export function Quiz() {
+  const study = useStudy();
+  const initialSource =
+    study.activeId && study.decks.some((deck) => deck.id === study.activeId)
+      ? study.activeId
+      : "all";
+  const [source, setSource] = useState<string>(initialSource);
+  const [mode, setMode] = useState<Mode>("set");
+  const [count, setCount] = useState(study.settings.count);
+  const [phase, setPhase] = useState<Phase>("pick");
+  const [items, setItems] = useState<Item[]>([]);
+  const [index, setIndex] = useState(0);
+  const [given, setGiven] = useState("");
+  const [records, setRecords] = useState<AnswerRecord[]>([]);
+  const [startedAt, setStartedAt] = useState(0);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    return () => study.setLocked(false);
+  }, [study.setLocked]);
+
+  // If the selected deck was deleted, fall back to "all"
+  const safeSource =
+    source === "all" || study.decks.some((deck) => deck.id === source) ? source : "all";
+
+  const current = items[index];
+  const base = useMemo(() => {
+    const chosen =
+      safeSource === "all" ? study.decks : study.decks.filter((deck) => deck.id === safeSource);
+    return chosen.flatMap((deck) =>
+      deck.questions.map((question) => ({ deckId: deck.id, deckTitle: deck.title, question })),
+    );
+  }, [safeSource, study.decks]);
+  const dueIds = useMemo(
+    () => dueQuestionIds(study.attempts, study.decks, safeSource, study.seatName),
+    [study.attempts, study.decks, safeSource, study.seatName],
+  );
+  const pool = mode === "due" ? base.filter((item) => dueIds.has(item.question.id)) : base;
+
+  function startRound(order: Item[]) {
+    setItems(order);
+    setIndex(0);
+    setGiven("");
+    setRecords([]);
+    setStartedAt(Date.now());
+    setSaved(false);
+    study.setLocked(true);
+    setPhase("ask");
+  }
+
+  function begin() {
+    const order = shuffle(pool).slice(0, count === 0 ? pool.length : Math.min(count, pool.length));
+    startRound(order);
+  }
+
+  function gradeCurrent() {
+    if (!current) return;
+    const correct = isCorrect(current.question, given);
+    const next = [...records, { questionId: current.question.id, given, correct }];
+    setRecords(next);
+    if (study.settings.reveal) {
+      setPhase("reveal");
+      return;
+    }
+    advance(next);
+  }
+
+  function advance(nextRecords: AnswerRecord[]) {
+    if (index + 1 >= items.length) {
+      study.setLocked(false);
+      setPhase("done");
+      void finish(nextRecords);
+      return;
+    }
+    setIndex((value) => value + 1);
+    setGiven("");
+    setPhase("ask");
+  }
+
+  async function finish(nextRecords: AnswerRecord[]) {
+    if (saved) return;
+    setSaved(true);
+    const titles = [...new Set(items.map((item) => item.deckTitle))];
+    const attempt: Attempt = {
+      id: crypto.randomUUID(),
+      deckId: safeSource === "all" ? "all" : safeSource,
+      deckTitle: titles.length === 1 ? titles[0]! : "Whole desk",
+      seat: study.seatName,
+      startedAt,
+      finishedAt: Date.now(),
+      score: nextRecords.filter((record) => record.correct).length,
+      total: nextRecords.length,
+      answers: nextRecords,
+    };
+    try {
+      await study.recordAttempt(attempt);
+    } catch {
+      study.setNotice("The score could not be saved on this device.");
+    }
+  }
+
+  function leave() {
+    setPhase("pick");
+    setItems([]);
+    setRecords([]);
+    study.setLocked(false);
+  }
+
+  function retryMissed() {
+    const missed = records.flatMap((record, recordIndex) => {
+      const item = items[recordIndex];
+      return item && !record.correct ? [item] : [];
+    });
+    if (missed.length === 0) return;
+    startRound(missed);
+  }
+
+  useEffect(() => {
+    if (phase !== "ask" && phase !== "reveal") return;
+    function onKey(event: KeyboardEvent) {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      if (!current) return;
+      if (phase === "reveal" && event.key === "Enter") {
+        event.preventDefault();
+        advance(records);
+        return;
+      }
+      if (phase === "ask" && event.key === "Enter" && given && current.question.type !== "short") {
+        event.preventDefault();
+        gradeCurrent();
+        return;
+      }
+      if (phase !== "ask") return;
+      const choices = current.question.choices;
+      const digit = Number(event.key);
+      if (digit >= 1 && digit <= choices.length) {
+        event.preventDefault();
+        setGiven(choices[digit - 1] ?? "");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  if (!study.ready) return null;
+
+  if (study.decks.length === 0) {
+    return (
+      <div className="mx-auto flex max-w-xl flex-col gap-4">
+        <h1 className="font-serif text-4xl">No bank yet.</h1>
+        <p className="text-muted">Drop notes, import a quiz file, or open the sample desk.</p>
+        <Button variant="ghost" className="self-start" onClick={() => study.setView("library")}>
+          Go to the desk
+        </Button>
+      </div>
+    );
+  }
+
+  if (phase === "pick") {
+    return (
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
+        <header className="flex flex-col gap-2">
+          <p className="text-sm font-medium text-muted">Quiz · {study.seatName}</p>
+          <h1 className="font-serif text-4xl text-ink">Practice from your local bank.</h1>
+          <p className="text-muted">
+            Due questions track only what {study.seatName} missed last time. Shorter decks just use every question available.
+          </p>
+        </header>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-medium">Which questions</legend>
+          <div className="flex flex-col gap-2">
+            <Choice
+              on={mode === "set"}
+              onClick={() => setMode("set")}
+              label="Whole set"
+              detail={`${base.length} questions`}
+            />
+            <Choice
+              on={mode === "due"}
+              onClick={() => setMode("due")}
+              label="Due"
+              detail={dueIds.size === 0 ? "Nothing missed yet" : `${dueIds.size} missed last time`}
+            />
+          </div>
+        </fieldset>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-medium">Source</legend>
+          <div className="flex flex-col gap-2">
+            <Choice
+              on={safeSource === "all"}
+              onClick={() => setSource("all")}
+              label="Whole desk"
+              detail={`${study.decks.reduce((sum, deck) => sum + deck.questions.length, 0)} questions`}
+            />
+            {study.decks.map((deck) => (
+              <Choice
+                key={deck.id}
+                on={safeSource === deck.id}
+                onClick={() => setSource(deck.id)}
+                label={deck.title}
+                detail={`${deck.questions.length} questions`}
+              />
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-medium">How many</legend>
+          <div className="flex flex-wrap gap-2">
+            {QUIZ_LENGTHS.map((value) => (
+              <Button
+                key={value}
+                variant={count === value ? "primary" : "ghost"}
+                onClick={() => setCount(value)}
+              >
+                {value}
+              </Button>
+            ))}
+            <Button variant={count === 0 ? "primary" : "ghost"} onClick={() => setCount(0)}>
+              All
+            </Button>
+          </div>
+        </fieldset>
+        <Button onClick={begin} disabled={pool.length === 0}>
+          {pool.length === 0
+            ? mode === "due"
+              ? "Nothing due yet"
+              : "This source has no questions"
+            : `Start round (${Math.min(count === 0 ? pool.length : count, pool.length)})`}
+        </Button>
+      </div>
+    );
+  }
+
+  if (phase === "done") {
+    const score = records.filter((record) => record.correct).length;
+    const misses = records
+      .map((record, recordIndex) => ({ record, item: items[recordIndex] }))
+      .filter((entry) => entry.item && !entry.record.correct);
+    return (
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
+        <p className="text-sm font-medium text-muted">{study.seatName}</p>
+        <h1 className="font-serif text-5xl tabular-nums text-ink">
+          {score}/{records.length}
+        </h1>
+        <p className="text-muted">Saved locally on this device.</p>
+        {misses.length > 0 ? (
+          <ul className="flex flex-col gap-4">
+            {misses.map(({ record, item }, idx) =>
+              item ? (
+                <li
+                  key={`${record.questionId}-${idx}`}
+                  className="rounded-2xl border border-line bg-sheet p-4"
+                >
+                  <p className="text-sm text-accent">{item.question.topic}</p>
+                  <p className="mt-1 text-base">{item.question.prompt}</p>
+                  <p className="mt-2 text-sm text-bad">You said: {record.given || "nothing"}</p>
+                  <p className="text-sm text-good">Answer: {item.question.answer}</p>
+                  {item.question.explanation ? (
+                    <p className="mt-2 text-sm text-muted">{item.question.explanation}</p>
+                  ) : null}
+                </li>
+              ) : null,
+            )}
+          </ul>
+        ) : (
+          <p className="text-ink">Clean round.</p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {misses.length > 0 ? <Button onClick={retryMissed}>Retry missed</Button> : null}
+          <Button variant={misses.length > 0 ? "ghost" : "primary"} onClick={() => setPhase("pick")}>
+            Quiz again
+          </Button>
+          <Button variant="ghost" onClick={() => study.setView("read")}>
+            Read the reviewer
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!current) return null;
+  const revealed = phase === "reveal";
+  const correct = revealed && isCorrect(current.question, given);
+
+  return (
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm tabular-nums text-muted">
+          {index + 1} / {items.length}
+        </p>
+        <button type="button" className="min-h-11 px-2 text-sm text-muted" onClick={leave}>
+          Leave round
+        </button>
+      </div>
+      <div className="h-1 overflow-hidden rounded-full bg-line">
+        <div className="h-full bg-accent" style={{ width: `${(index / items.length) * 100}%` }} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-accent">
+          {current.deckTitle} · {label(current.question.type)} · {current.question.topic}
+        </p>
+        <h1 className="font-serif text-3xl text-ink md:text-4xl">{current.question.prompt}</h1>
+      </div>
+      {current.question.type === "short" ? (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!revealed) gradeCurrent();
+            else advance(records);
+          }}
+        >
+          <input
+            value={given}
+            onChange={(event) => setGiven(event.target.value)}
+            disabled={revealed}
+            className={fieldClass}
+            placeholder="Type the answer"
+            aria-label="Answer"
+          />
+          <Button type="submit" disabled={!revealed && !given.trim()}>
+            {revealed ? "Next" : "Check"}
+          </Button>
+        </form>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {current.question.choices.map((choice, choiceIndex) => {
+            const selected = given === choice;
+            const show = revealed && (choice === current.question.answer || selected);
+            const tone = !show
+              ? selected
+                ? "border-accent bg-sheet"
+                : "border-line bg-sheet"
+              : choice === current.question.answer
+                ? "border-good bg-good-soft"
+                : "border-bad bg-bad-soft";
+            return (
+              <button
+                key={`${current.question.id}-c-${choiceIndex}`}
+                type="button"
+                disabled={revealed}
+                onClick={() => setGiven(choice)}
+                className={`min-h-11 rounded-xl border px-4 py-3 text-left text-base ${tone}`}
+              >
+                <span className="mr-2 tabular-nums text-muted">{choiceIndex + 1}</span>
+                {choice}
+              </button>
+            );
+          })}
+          {!revealed ? (
+            <Button className="mt-2" disabled={!given} onClick={gradeCurrent}>
+              Check
+            </Button>
+          ) : (
+            <Button className="mt-2" onClick={() => advance(records)}>
+              Next
+            </Button>
+          )}
+        </div>
+      )}
+      {revealed ? (
+        <p
+          className={`rounded-xl px-4 py-3 text-sm ${
+            correct ? "bg-good-soft text-good" : "bg-bad-soft text-bad"
+          }`}
+        >
+          {correct ? "Right." : `Not quite. ${current.question.answer}`}
+          {current.question.explanation ? ` ${current.question.explanation}` : ""}
+        </p>
+      ) : (
+        <p className="text-sm text-muted">Keys 1–4 pick a choice. Enter checks and moves on.</p>
+      )}
+    </div>
+  );
+}
+
+function Choice({
+  on,
+  onClick,
+  label: text,
+  detail,
+}: {
+  on: boolean;
+  onClick: () => void;
+  label: string;
+  detail: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={`flex min-h-11 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left ${
+        on ? "border-accent bg-sheet" : "border-line bg-sheet"
+      }`}
+    >
+      <span className="font-medium text-ink">{text}</span>
+      <span className="text-sm tabular-nums text-muted">{detail}</span>
+    </button>
+  );
+}

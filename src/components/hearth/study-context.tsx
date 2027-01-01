@@ -1,0 +1,406 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { compileLocalStudyPack } from "@/lib/study/compile-local";
+import {
+  loadDesk,
+  mergeDesk,
+  removeDeck,
+  replaceDesk,
+  saveAttempt as persistAttempt,
+  saveDeck,
+  saveSettings,
+  wipeDesk,
+} from "@/lib/study/db";
+import { parseImport } from "@/lib/study/import";
+import { sampleDeck, SAMPLE_ID } from "@/lib/study/sample";
+import { clip } from "@/lib/study/shape";
+import { applyTheme } from "@/lib/study/themes";
+import type { Attempt, Deck, Question, Seat, Section, Settings, View } from "@/lib/study/types";
+import { defaultSettings, MAX_QUESTIONS, MAX_SECTIONS } from "@/lib/study/types";
+
+type StudyApi = {
+  ready: boolean;
+  decks: Deck[];
+  attempts: Attempt[];
+  settings: Settings;
+  view: View;
+  setView: (view: View) => void;
+  activeId: string | null;
+  active: Deck | null;
+  openDeck: (id: string, view?: View) => void;
+  busy: string | null;
+  notice: string | null;
+  setNotice: (notice: string | null) => void;
+  locked: boolean;
+  setLocked: (locked: boolean) => void;
+  entered: boolean;
+  enterAs: (seat: Seat) => void;
+  switchProfile: () => void;
+  seatName: string;
+  readNotes: (input: { filename: string; text: string; truncated: boolean }) => Promise<void>;
+  addQuestions: (deckId: string) => Promise<void>;
+  importText: (
+    filename: string,
+    text: string,
+    backupMode: "disallow" | "merge" | "replace",
+  ) => Promise<void>;
+  deleteDeck: (id: string) => Promise<void>;
+  recordAttempt: (attempt: Attempt) => Promise<void>;
+  patchSettings: (patch: Partial<Settings>) => Promise<void>;
+  loadSample: () => Promise<void>;
+  wipe: () => Promise<void>;
+};
+
+const StudyContext = createContext<StudyApi | null>(null);
+
+function outline(deck: Deck): string {
+  const sections = deck.sections
+    .map(
+      (section) =>
+        `## ${section.heading}\n${section.summary}\n${section.points.map((point) => `- ${point}`).join("\n")}${
+          section.remember ? `\nRemember: ${section.remember}` : ""
+        }`,
+    )
+    .join("\n\n");
+  return `${deck.overview}\n\n${sections}`;
+}
+
+function freshId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function StudyProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [decks, setDecks] = useState<Deck[]>([]);
+  const [attempts, setAttempts] = useState<Attempt[]>([]);
+  const [settings, setSettings] = useState<Settings>(defaultSettings);
+  const [view, setViewState] = useState<View>("library");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [entered, setEntered] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadDesk()
+      .then((snapshot) => {
+        if (cancelled) return;
+        setDecks(snapshot.decks);
+        setAttempts(snapshot.attempts);
+        setSettings(snapshot.settings);
+        setActiveId(snapshot.decks[0]?.id ?? null);
+        setReady(true);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setNotice(error instanceof Error ? error.message : "The desk could not be opened.");
+        setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const setView = useCallback(
+    (next: View) => {
+      if (locked && next !== view) {
+        setNotice("Finish or leave the quiz before switching.");
+        return;
+      }
+      setViewState(next);
+    },
+    [locked, view],
+  );
+
+  const openDeck = useCallback((id: string, next: View = "read") => {
+    setActiveId(id);
+    setViewState(next);
+  }, []);
+
+  const patchSettings = useCallback(async (patch: Partial<Settings>) => {
+    setSettings((current) => {
+      const next = { ...current, ...patch };
+      void saveSettings(next).catch(() => setNotice("Could not save that setting."));
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    applyTheme(settings.themePreset, settings.customColors);
+  }, [settings.themePreset, settings.customColors]);
+
+  const enterAs = useCallback(
+    (seat: Seat) => {
+      void patchSettings({ seat });
+      setEntered(true);
+      setViewState("library");
+    },
+    [patchSettings],
+  );
+
+  const switchProfile = useCallback(() => {
+    if (locked) {
+      setNotice("Finish or leave the quiz before switching profiles.");
+      return;
+    }
+    setEntered(false);
+  }, [locked]);
+
+  const readNotes = useCallback(
+    async (input: { filename: string; text: string; truncated: boolean }) => {
+      if (busy) return;
+      setBusy(`Building desk from ${input.filename}`);
+      setNotice(input.truncated ? "Very large file: compiled the first 250,000 characters locally." : null);
+      try {
+        const result = compileLocalStudyPack({
+          filename: input.filename,
+          text: input.text,
+          kind: "create",
+        });
+        if (!result.ok) {
+          setNotice(result.error);
+          return;
+        }
+        const now = Date.now();
+        const sections = result.pack.sections.filter((section): section is Section => Boolean(section));
+        const questions = result.pack.questions.filter((question): question is Question => Boolean(question));
+        if (questions.length === 0 && sections.length === 0) {
+          setNotice("Nothing quiz-worthy came out of those notes. Try headings or Term: definition lines.");
+          return;
+        }
+        const deck: Deck = {
+          id: freshId(),
+          title: result.pack.title || input.filename.replace(/\.[^.]+$/, "") || "Untitled deck",
+          subject: result.pack.subject || "Local notes",
+          overview: result.pack.overview || sections[0]?.summary || "",
+          sourceName: input.filename,
+          createdAt: now,
+          updatedAt: now,
+          sections: sections.slice(0, MAX_SECTIONS),
+          questions: questions.slice(0, MAX_QUESTIONS),
+        };
+        await saveDeck(deck);
+        setDecks((current) => [deck, ...current]);
+        setActiveId(deck.id);
+        setViewState("read");
+        setNotice(
+          `Built “${deck.title}” offline — ${deck.sections.length} section${deck.sections.length === 1 ? "" : "s"}, ${deck.questions.length} question${deck.questions.length === 1 ? "" : "s"}. Nothing left your device.`,
+        );
+      } catch (error: unknown) {
+        setNotice(error instanceof Error ? error.message : "Could not read those notes.");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [busy],
+  );
+
+  const addQuestions = useCallback(
+    async (deckId: string) => {
+      const deck = decks.find((item) => item.id === deckId);
+      if (!deck || busy) return;
+      if (deck.questions.length >= MAX_QUESTIONS) {
+        setNotice(`This deck is full at ${MAX_QUESTIONS} questions.`);
+        return;
+      }
+      setBusy("Generating more questions offline");
+      try {
+        const result = compileLocalStudyPack({
+          filename: deck.sourceName,
+          text: outline(deck),
+          kind: "more",
+          existingPrompts: deck.questions.map((question) => question.prompt),
+        });
+        if (!result.ok) {
+          setNotice(result.error);
+          return;
+        }
+        const seen = new Set(deck.questions.map((question) => question.prompt.toLowerCase()));
+        const extra = result.pack.questions.filter((question): question is Question => {
+          if (!question) return false;
+          const key = question.prompt.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        if (extra.length === 0) {
+          setNotice("All local facts in this deck already have questions. Import a JSON bank to add more.");
+          return;
+        }
+        const next: Deck = {
+          ...deck,
+          updatedAt: Date.now(),
+          questions: [...deck.questions, ...extra].slice(0, MAX_QUESTIONS),
+        };
+        await saveDeck(next);
+        setDecks((current) => current.map((item) => (item.id === deck.id ? next : item)));
+        setNotice(`Added ${extra.length} new question${extra.length === 1 ? "" : "s"} to “${deck.title}”.`);
+      } catch (error: unknown) {
+        setNotice(error instanceof Error ? error.message : "Could not add questions.");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [busy, decks],
+  );
+
+  const importText = useCallback(
+    async (filename: string, text: string, backupMode: "disallow" | "merge" | "replace") => {
+      const parsed = parseImport(filename, text, backupMode !== "disallow");
+      if (parsed.kind === "skip") {
+        setNotice("That text is not a saved reviewer or quiz bank.");
+        return;
+      }
+      if (parsed.kind === "error") {
+        setNotice(parsed.error);
+        return;
+      }
+      if (parsed.kind === "backup") {
+        if (backupMode === "merge") {
+          const merged = await mergeDesk(
+            { decks, attempts, settings },
+            { decks: parsed.decks, attempts: parsed.attempts },
+          );
+          setDecks(merged.decks);
+          setAttempts(merged.attempts);
+          setActiveId((current) => current ?? merged.decks[0]?.id ?? null);
+          setViewState("library");
+          setNotice(
+            `Merged ${parsed.decks.length} deck${parsed.decks.length === 1 ? "" : "s"} and ${parsed.attempts.length} round${parsed.attempts.length === 1 ? "" : "s"} without wiping your local desk.`,
+          );
+          return;
+        }
+        await replaceDesk(parsed);
+        setDecks(parsed.decks);
+        setAttempts(parsed.attempts);
+        setSettings(parsed.settings);
+        setActiveId(parsed.decks[0]?.id ?? null);
+        setViewState("library");
+        setNotice(`Replaced local desk with ${parsed.decks.length} decks from backup.`);
+        return;
+      }
+      await saveDeck(parsed.deck);
+      setDecks((current) => [parsed.deck, ...current.filter((deck) => deck.id !== parsed.deck.id)]);
+      setActiveId(parsed.deck.id);
+      setViewState("read");
+      setNotice(`Imported “${parsed.deck.title}” locally — nothing sent anywhere.`);
+    },
+    [attempts, decks, settings],
+  );
+
+  const deleteDeck = useCallback(async (id: string) => {
+    await removeDeck(id);
+    setDecks((current) => current.filter((deck) => deck.id !== id));
+    setActiveId((current) => (current === id ? null : current));
+    setNotice("Deck removed from this device.");
+  }, []);
+
+  const recordAttempt = useCallback(async (attempt: Attempt) => {
+    await persistAttempt(attempt);
+    setAttempts((current) => [attempt, ...current].slice(0, 400));
+  }, []);
+
+  const loadSample = useCallback(async () => {
+    const existing = decks.find((deck) => deck.id === SAMPLE_ID);
+    if (existing) {
+      setActiveId(existing.id);
+      setViewState("read");
+      return;
+    }
+    const deck = sampleDeck();
+    await saveDeck(deck);
+    setDecks((current) => [deck, ...current]);
+    setActiveId(deck.id);
+    setViewState("read");
+    setNotice("Sample desk is open. Delete it whenever you want.");
+  }, [decks]);
+
+  const wipe = useCallback(async () => {
+    await wipeDesk();
+    setDecks([]);
+    setAttempts([]);
+    setSettings(defaultSettings);
+    setActiveId(null);
+    setLocked(false);
+    setEntered(false);
+    setViewState("library");
+    setNotice("The desk is clear.");
+  }, []);
+
+  const active = decks.find((deck) => deck.id === activeId) ?? null;
+  const seatName = settings.seat === "partner" ? settings.partner : settings.you;
+
+  const api = useMemo<StudyApi>(
+    () => ({
+      ready,
+      decks,
+      attempts,
+      settings,
+      view,
+      setView,
+      activeId,
+      active,
+      openDeck,
+      busy,
+      notice,
+      setNotice,
+      locked,
+      setLocked,
+      entered,
+      enterAs,
+      switchProfile,
+      seatName: clip(seatName, 32) || "Drei",
+      readNotes,
+      addQuestions,
+      importText,
+      deleteDeck,
+      recordAttempt,
+      patchSettings,
+      loadSample,
+      wipe,
+    }),
+    [
+      ready,
+      decks,
+      attempts,
+      settings,
+      view,
+      setView,
+      activeId,
+      active,
+      openDeck,
+      busy,
+      notice,
+      locked,
+      entered,
+      enterAs,
+      switchProfile,
+      seatName,
+      readNotes,
+      addQuestions,
+      importText,
+      deleteDeck,
+      recordAttempt,
+      patchSettings,
+      loadSample,
+      wipe,
+    ],
+  );
+
+  return <StudyContext.Provider value={api}>{children}</StudyContext.Provider>;
+}
+
+export function useStudy(): StudyApi {
+  const value = useContext(StudyContext);
+  if (!value) throw new Error("Study desk is missing.");
+  return value;
+}

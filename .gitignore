@@ -1,0 +1,17 @@
+# Dependencies & builds
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/
+
+# Secrets & signing keys (NEVER commit these!)
+*.key
+*.key.pub
+.env
+.env.*
+
+# Logs & OS clutter
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,18 @@
+[package]
+name = "hearth-offline"
+version = "1.0.0"
+description = "Hearth — offline study desk"
+authors = ["Hearth"]
+edition = "2021"
+
+[lib]
+name = "hearth_offline_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
