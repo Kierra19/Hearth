@@ -157,6 +157,7 @@ export function Reader() {
 
   useEffect(() => {
     if (!study.settings.readerHotkeys || study.readerShowFolders || !deck) return;
+    const currentDeck = deck;
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target;
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
@@ -165,23 +166,23 @@ export function Reader() {
         searchInputRef.current?.focus();
         return;
       }
-      if (deck.sections.length === 0) return;
+      if (currentDeck.sections.length === 0) return;
       const key = event.key.toLowerCase();
       if (key === "j" || key === "k") {
         event.preventDefault();
-        const currentIdx = Math.max(0, deck.sections.findIndex((s) => s.id === activeSectionId));
+        const currentIdx = Math.max(0, currentDeck.sections.findIndex((s) => s.id === activeSectionId));
         const nextIdx =
           key === "j"
-            ? Math.min(deck.sections.length - 1, currentIdx + 1)
+            ? Math.min(currentDeck.sections.length - 1, currentIdx + 1)
             : Math.max(0, currentIdx - 1);
-        const nextSec = deck.sections[nextIdx];
+        const nextSec = currentDeck.sections[nextIdx];
         if (nextSec) {
           setActiveSectionId(nextSec.id);
           document.getElementById(`sec-${nextSec.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
         }
       } else if (key === "m") {
         event.preventDefault();
-        const id = activeSectionId || deck.sections[0]?.id;
+        const id = activeSectionId || currentDeck.sections[0]?.id;
         if (id) study.toggleSectionRead(id);
       }
     }

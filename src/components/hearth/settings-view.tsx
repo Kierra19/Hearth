@@ -58,6 +58,16 @@ import {
 import { DEFAULT_KEYBINDS, displayKeybind, formatKeyEvent, KEYBIND_LABELS, type KeybindAction } from "@/lib/study/keys";
 import { MAX_SOUND_BYTES, playSound, SOUND_PACKS, type SoundPackId } from "@/lib/study/sound";
 import { useStudy } from "@/components/hearth/study-context";
+import { AMBIENT_OPTIONS, type AmbientKind } from "@/lib/study/ambient";
+import {
+  AUDIO_POOL_LIMIT_BYTES,
+  deleteAudioClip,
+  formatBytesCompact,
+  listAudioClips,
+  saveAudioClip,
+  type StoredAudioMeta,
+} from "@/lib/study/audio-store";
+import { TutorialButton } from "@/components/hearth/tutorial";
 import { Button, Field, fieldClass } from "@/components/hearth/ui";
 
 type CategoryId =
