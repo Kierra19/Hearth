@@ -1,8 +1,45 @@
+import { useMemo } from "react";
 import { useStudy } from "@/components/hearth/study-context";
 
 export function Scores() {
   const study = useStudy();
   const attempts = study.attempts;
+
+  const { bySeat, weak } = useMemo(() => {
+    const seats = new Map<string, { score: number; total: number; rounds: number }>();
+    const topics = new Map<string, { wrong: number; seen: number }>();
+
+    for (const attempt of attempts) {
+      const seat = seats.get(attempt.seat) ?? { score: 0, total: 0, rounds: 0 };
+      seat.score += attempt.score;
+      seat.total += attempt.total;
+      seat.rounds += 1;
+      seats.set(attempt.seat, seat);
+    }
+
+    for (const deck of study.decks) {
+      const topicOf = new Map(deck.questions.map((question) => [question.id, question.topic]));
+      for (const attempt of attempts) {
+        if (attempt.seat !== study.seatName) continue;
+        if (attempt.deckId !== deck.id && attempt.deckId !== "all") continue;
+        for (const answer of attempt.answers) {
+          const topic = topicOf.get(answer.questionId);
+          if (!topic) continue;
+          const row = topics.get(topic) ?? { wrong: 0, seen: 0 };
+          row.seen += 1;
+          if (!answer.correct) row.wrong += 1;
+          topics.set(topic, row);
+        }
+      }
+    }
+
+    const weakest = [...topics.entries()]
+      .filter(([, row]) => row.wrong > 0)
+      .sort((a, b) => b[1].wrong / b[1].seen - a[1].wrong / a[1].seen)
+      .slice(0, 6);
+
+    return { bySeat: seats, weak: weakest };
+  }, [attempts, study.decks, study.seatName]);
 
   if (attempts.length === 0) {
     return (
@@ -14,38 +51,6 @@ export function Scores() {
       </div>
     );
   }
-
-  const bySeat = new Map<string, { score: number; total: number; rounds: number }>();
-  const byTopicForActiveSeat = new Map<string, { wrong: number; seen: number }>();
-
-  for (const attempt of attempts) {
-    const seat = bySeat.get(attempt.seat) ?? { score: 0, total: 0, rounds: 0 };
-    seat.score += attempt.score;
-    seat.total += attempt.total;
-    seat.rounds += 1;
-    bySeat.set(attempt.seat, seat);
-  }
-
-  for (const deck of study.decks) {
-    const topicOf = new Map(deck.questions.map((question) => [question.id, question.topic]));
-    for (const attempt of attempts) {
-      if (attempt.seat !== study.seatName) continue;
-      if (attempt.deckId !== deck.id && attempt.deckId !== "all") continue;
-      for (const answer of attempt.answers) {
-        const topic = topicOf.get(answer.questionId);
-        if (!topic) continue;
-        const row = byTopicForActiveSeat.get(topic) ?? { wrong: 0, seen: 0 };
-        row.seen += 1;
-        if (!answer.correct) row.wrong += 1;
-        byTopicForActiveSeat.set(topic, row);
-      }
-    }
-  }
-
-  const weak = [...byTopicForActiveSeat.entries()]
-    .filter(([, row]) => row.wrong > 0)
-    .sort((a, b) => b[1].wrong / b[1].seen - a[1].wrong / a[1].seen)
-    .slice(0, 6);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">

@@ -94,6 +94,7 @@ export type Settings = {
   themePreset: ThemePresetId;
   fontPreset: FontPresetId;
   sidebarAutoHide: boolean;
+  startupAnimation: boolean;
   customColors: ThemeColors;
 };
 
@@ -120,6 +121,7 @@ export const defaultSettings: Settings = {
   themePreset: "mono",
   fontPreset: "system",
   sidebarAutoHide: true,
+  startupAnimation: true,
   customColors: { ...defaultThemeColors },
 };
 

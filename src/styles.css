@@ -122,3 +122,46 @@
     scroll-behavior: auto !important;
   }
 }
+
+@keyframes hearth-logo-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes hearth-text-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hearth-bar-fill {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+.hearth-splash-logo {
+  animation: hearth-logo-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hearth-splash-text {
+  animation: hearth-text-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.hearth-splash-bar {
+  animation: hearth-bar-fill 0.9s cubic-bezier(0.4, 0, 0.2, 1) both;
+}

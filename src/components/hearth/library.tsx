@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Download, FileText, Folder, FolderPlus, Upload, X } from "lucide-react";
 import { deckJson, downloadText, slug } from "@/lib/study/export-html";
 import { parseImport } from "@/lib/study/import";
@@ -109,6 +109,22 @@ export function Library() {
   }
 
   const empty = study.ready && study.decks.length === 0;
+  const deckStats = useMemo(() => {
+    const dueByDeckId = new Map<string, number>();
+    let totalQuestions = 0;
+    for (const deck of study.decks) {
+      totalQuestions += deck.questions.length;
+      dueByDeckId.set(deck.id, dueQuestionIds(study.attempts, [deck], deck.id, study.seatName).size);
+    }
+    const totalDue = dueQuestionIds(study.attempts, study.decks, "all", study.seatName).size;
+    const latest = study.attempts.find((a) => a.seat === study.seatName);
+    return {
+      dueByDeckId,
+      totalQuestions,
+      totalDue,
+      latestScore: latest ? `${latest.score}/${latest.total}` : "—",
+    };
+  }, [study.attempts, study.decks, study.seatName]);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
@@ -133,22 +149,19 @@ export function Library() {
           <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
             <p className="text-xs text-muted">Questions</p>
             <p className="mt-0.5 font-serif text-2xl font-semibold tabular-nums text-ink">
-              {study.decks.reduce((sum, d) => sum + d.questions.length, 0)}
+              {deckStats.totalQuestions}
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
             <p className="text-xs text-muted">Due for {study.seatName}</p>
             <p className="mt-0.5 font-serif text-2xl font-semibold tabular-nums text-ink">
-              {dueQuestionIds(study.attempts, study.decks, "all", study.seatName).size}
+              {deckStats.totalDue}
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
             <p className="text-xs text-muted">Last score</p>
             <p className="mt-0.5 font-serif text-2xl font-semibold tabular-nums text-ink">
-              {(() => {
-                const latest = study.attempts.find((a) => a.seat === study.seatName);
-                return latest ? `${latest.score}/${latest.total}` : "—";
-              })()}
+              {deckStats.latestScore}
             </p>
           </div>
         </div>
@@ -343,7 +356,7 @@ export function Library() {
             const last = study.attempts.find(
               (attempt) => attempt.deckId === deck.id && attempt.seat === study.seatName,
             );
-            const due = dueQuestionIds(study.attempts, [deck], deck.id, study.seatName).size;
+            const due = deckStats.dueByDeckId.get(deck.id) ?? 0;
             return (
               <li
                 key={deck.id}

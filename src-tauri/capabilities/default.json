@@ -7,7 +7,6 @@
   ],
   "permissions": [
     "core:default",
-    "process:default",
     "dialog:allow-save",
     "fs:allow-write-text-file",
     "core:window:allow-minimize",

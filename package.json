@@ -1,7 +1,7 @@
 {
   "name": "hearth-offline",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.0.5",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
@@ -16,8 +16,6 @@
     "@tauri-apps/api": "^2.2.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
     "@tauri-apps/plugin-fs": "^2.2.0",
-    "@tauri-apps/plugin-process": "^2.2.0",
-    "@tauri-apps/plugin-updater": "^2.4.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.510.0",
     "react": "^19.2.0",

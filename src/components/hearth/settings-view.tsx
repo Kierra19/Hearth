@@ -561,6 +561,14 @@ export function SettingsView() {
               void study.patchSettings({ sidebarAutoHide: !study.settings.sidebarAutoHide })
             }
           />
+          <SwitchRow
+            title="Play startup animation"
+            description="Shows your active logo, theme, and name briefly when Hearth opens (click to skip)."
+            checked={study.settings.startupAnimation}
+            onToggle={() =>
+              void study.patchSettings({ startupAnimation: !study.settings.startupAnimation })
+            }
+          />
           <Button variant="ghost" className="self-start" onClick={study.switchProfile}>
             Return to startup profile picker
           </Button>
@@ -883,7 +891,7 @@ export function SettingsView() {
                 setModalState({
                   mode: "preview",
                   update: {
-                    version: "1.0.5",
+                    version: "1.0.6",
                     date: APP_RELEASE_DATE,
                     notes: PREVIEW_UPDATE_NOTES,
                     sections: parseReleaseNotes(PREVIEW_UPDATE_NOTES),

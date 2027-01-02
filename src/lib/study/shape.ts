@@ -285,6 +285,7 @@ export function toSettings(input: unknown): Settings {
     themePreset,
     fontPreset,
     sidebarAutoHide: typeof row.sidebarAutoHide === "boolean" ? row.sidebarAutoHide : defaultSettings.sidebarAutoHide,
+    startupAnimation: typeof row.startupAnimation === "boolean" ? row.startupAnimation : defaultSettings.startupAnimation,
     customColors: toThemeColors(row.customColors),
   };
 }

@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.4";
+export const APP_VERSION = "1.0.5";
 export const APP_RELEASE_DATE = "2027-01-02";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
@@ -39,6 +39,18 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Clean, logo-aware startup animation (~1.3s, click to skip) that automatically adapts to your custom app logo, theme, and font — toggleable in Settings → Layout & Navigation
+
+### Changed
+- Window now opens centered on screen automatically
+- Smaller Windows binary & faster builds: added Rust release LTO/strip/size optimization, removed unused updater/process plugins, and switched to desktop-only rlib crate-type
+- Memoized due-count and score calculations on Desk and Scores for snappier rendering
+- Version bumped to v1.0.5
+
+### Fixed
+- Larger, reliable top drag strip works on both the Startup screen and every app view (double-click to maximize/restore)`;
+
+export const V1_0_4_RELEASE_NOTES = `### Added
 - Silent in-app auto-updater on Windows: downloads, installs silently (/S) with no wizard pop-up, cleans up the temp installer, and reopens Hearth automatically
 
 ### Changed
@@ -94,7 +106,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.4", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.5", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.4", date: "2027-01-02", notes: V1_0_4_RELEASE_NOTES },
   { version: "1.0.3", date: "2027-01-01", notes: V1_0_3_RELEASE_NOTES },
   { version: "1.0.1", date: "2027-01-01", notes: V1_0_1_RELEASE_NOTES },
   { version: "1.0.0", date: "2027-01-01", notes: V1_0_0_RELEASE_NOTES },

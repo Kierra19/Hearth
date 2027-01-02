@@ -21,6 +21,7 @@ import { Quiz } from "@/components/hearth/quiz";
 import { Reader } from "@/components/hearth/reader";
 import { Scores } from "@/components/hearth/scores";
 import { SettingsView } from "@/components/hearth/settings-view";
+import { Splash } from "@/components/hearth/splash";
 import { Startup } from "@/components/hearth/startup";
 import { UpdateModal } from "@/components/hearth/update-modal";
 import { Notice } from "@/components/hearth/ui";
@@ -53,6 +54,7 @@ function Root() {
   const [startupUpdate, setStartupUpdate] = useState<UpdateInfo | null>(null);
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState("");
+  const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -79,7 +81,17 @@ function Root() {
 
   return (
     <>
+      {/* Reliable draggable region along the top edge (works on Startup and every view) */}
+      <div
+        data-tauri-drag-region
+        onDoubleClick={() => void runWindowAction("maximize")}
+        title="Drag to move · Double-click to maximize"
+        className="fixed inset-x-0 top-0 z-20 hidden h-8 cursor-grab active:cursor-grabbing md:block"
+      />
       {!study.entered ? <Startup /> : <Shell />}
+      {showSplash && study.ready && study.settings.startupAnimation ? (
+        <Splash onDone={() => setShowSplash(false)} />
+      ) : null}
       {startupUpdate ? (
         <UpdateModal
           update={startupUpdate}
@@ -151,12 +163,7 @@ function Shell() {
 
   return (
     <div className="relative min-h-dvh overflow-x-hidden bg-paper text-ink md:flex md:h-dvh md:overflow-hidden">
-      {/* Subtle draggable strip along top edge for moving the frameless window */}
-      <div
-        data-tauri-drag-region
-        aria-hidden="true"
-        className="fixed inset-x-0 top-0 z-20 hidden h-3 md:block"
-      />
+
       {/* Slim hover strip along the left edge when auto-hide is enabled */}
       {autoHide ? (
         <>
@@ -287,7 +294,7 @@ function Shell() {
 function Brand() {
   const study = useStudy();
   return (
-    <div className="flex items-center gap-2.5 px-2">
+    <div data-tauri-drag-region className="flex items-center gap-2.5 px-2">
       {study.settings.customLogo ? (
         <img
           src={study.settings.customLogo}
