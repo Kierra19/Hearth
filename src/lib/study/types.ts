@@ -91,6 +91,7 @@ export type Settings = {
   questionMode: QuestionMode;
   includeIdentification: boolean;
   folders: string[];
+  flaggedIds: string[];
   themePreset: ThemePresetId;
   fontPreset: FontPresetId;
   sidebarAutoHide: boolean;
@@ -118,6 +119,7 @@ export const defaultSettings: Settings = {
   questionMode: "mcq-tf",
   includeIdentification: false,
   folders: [],
+  flaggedIds: [],
   themePreset: "mono",
   fontPreset: "system",
   sidebarAutoHide: true,

@@ -272,6 +272,29 @@ function Shell() {
         >
           {study.busy ? <Notice>{study.busy}…</Notice> : null}
           {study.notice ? <Notice>{study.notice}</Notice> : null}
+          {study.undoDelete ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent bg-sheet px-4 py-2.5 text-sm text-ink">
+              <span>
+                Removed <strong>{study.undoDelete.deck.title}</strong>.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={study.undoDeckDelete}
+                  className="rounded-lg bg-accent px-3 py-1 font-medium text-accent-ink hover:opacity-90"
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={study.dismissUndoDelete}
+                  className="rounded-lg px-2 py-1 text-muted hover:text-ink"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ) : null}
           {!study.ready ? <p className="text-muted">Opening the desk…</p> : null}
           {study.view === "library" ? <LibraryView /> : null}
           {study.view === "read" ? <Reader /> : null}

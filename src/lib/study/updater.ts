@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.5";
+export const APP_VERSION = "1.0.6";
 export const APP_RELEASE_DATE = "2027-01-02";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
@@ -39,6 +39,21 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Flag / bookmark questions during a quiz (F key or Flag button) and on results, plus a Flagged only pool filter
+- Topic filter chips in Quiz setup so you can drill a single topic without running the whole deck
+- Click any row in Scores → Topics slipping to jump straight into a targeted quiz for that topic
+- Click any entry in Scores → Recent rounds to expand a full answer-by-answer review
+- Search bar and sort dropdown (Recent, Name A–Z, Most due, Most questions) on the Desk
+- 5-second Undo toast when removing a deck instead of instant permanent deletion
+- Subtle live streak badge when you hit 3+ correct answers in a row
+
+### Changed
+- Version bumped to v1.0.6
+
+### Fixed
+- Clearer keyboard hints inside active quizzes (1–4 pick, Enter checks, F flags)`;
+
+export const V1_0_5_RELEASE_NOTES = `### Added
 - Clean, logo-aware startup animation (~1.3s, click to skip) that automatically adapts to your custom app logo, theme, and font — toggleable in Settings → Layout & Navigation
 
 ### Changed
@@ -106,7 +121,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.5", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.6", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.5", date: "2027-01-02", notes: V1_0_5_RELEASE_NOTES },
   { version: "1.0.4", date: "2027-01-02", notes: V1_0_4_RELEASE_NOTES },
   { version: "1.0.3", date: "2027-01-01", notes: V1_0_3_RELEASE_NOTES },
   { version: "1.0.1", date: "2027-01-01", notes: V1_0_1_RELEASE_NOTES },

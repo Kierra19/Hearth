@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Download, FileText, Folder, FolderPlus, Upload, X } from "lucide-react";
+import { Download, FileText, Folder, FolderPlus, Search, Upload, X } from "lucide-react";
 import { deckJson, downloadText, slug } from "@/lib/study/export-html";
 import { parseImport } from "@/lib/study/import";
 import { dueQuestionIds } from "@/lib/study/due";
@@ -19,6 +19,8 @@ export function Library() {
   const [selectedFolder, setSelectedFolder] = useState<string>("__all__");
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"recent" | "name" | "due" | "questions">("recent");
 
   const allFolders = [
     ...new Set([
@@ -33,11 +35,7 @@ export function Library() {
       : "__all__";
 
   const unfiledCount = study.decks.filter((d) => !d.folder).length;
-  const visibleDecks = study.decks.filter((deck) => {
-    if (activeFolder === "__all__") return true;
-    if (activeFolder === "__unfiled__") return !deck.folder;
-    return deck.folder === activeFolder;
-  });
+  const normalizedQuery = query.trim().toLowerCase();
 
   async function createFolder() {
     const clean = newFolderName.trim().slice(0, 40);
@@ -125,6 +123,34 @@ export function Library() {
       latestScore: latest ? `${latest.score}/${latest.total}` : "—",
     };
   }, [study.attempts, study.decks, study.seatName]);
+
+  const visibleDecks = useMemo(() => {
+    const filtered = study.decks.filter((deck) => {
+      if (activeFolder === "__unfiled__" && deck.folder) return false;
+      if (activeFolder !== "__all__" && activeFolder !== "__unfiled__" && deck.folder !== activeFolder) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return (
+        deck.title.toLowerCase().includes(normalizedQuery) ||
+        deck.subject.toLowerCase().includes(normalizedQuery) ||
+        (deck.folder ?? "").toLowerCase().includes(normalizedQuery) ||
+        deck.sourceName.toLowerCase().includes(normalizedQuery)
+      );
+    });
+    return [...filtered].sort((a, b) => {
+      if (sortBy === "name") return a.title.localeCompare(b.title);
+      if (sortBy === "due") {
+        const dueDiff = (deckStats.dueByDeckId.get(b.id) ?? 0) - (deckStats.dueByDeckId.get(a.id) ?? 0);
+        return dueDiff !== 0 ? dueDiff : b.updatedAt - a.updatedAt;
+      }
+      if (sortBy === "questions") {
+        const qDiff = b.questions.length - a.questions.length;
+        return qDiff !== 0 ? qDiff : b.updatedAt - a.updatedAt;
+      }
+      return b.updatedAt - a.updatedAt;
+    });
+  }, [study.decks, activeFolder, normalizedQuery, sortBy, deckStats.dueByDeckId]);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
@@ -342,9 +368,46 @@ export function Library() {
               </button>
             )}
           </div>
+          {study.decks.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div className="relative min-w-[200px] flex-1">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search decks by title, subject, or folder…"
+                  aria-label="Search decks"
+                  className={`${fieldClass} pl-9`}
+                />
+              </div>
+              <select
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value as typeof sortBy)}
+                aria-label="Sort decks"
+                className={`${fieldClass} w-auto min-w-[165px]`}
+              >
+                <option value="recent">Sort: Recent</option>
+                <option value="name">Sort: Name (A–Z)</option>
+                <option value="due">Sort: Most due</option>
+                <option value="questions">Sort: Most questions</option>
+              </select>
+            </div>
+          ) : null}
           {visibleDecks.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-line bg-sheet px-4 py-6 text-sm text-muted">
-              No decks in this folder yet. Pick a deck under <strong>All</strong> and use its folder selector to move it here.
+              {normalizedQuery ? (
+                <>
+                  No decks match <strong>{query.trim()}</strong>.
+                </>
+              ) : (
+                <>
+                  No decks in this folder yet. Pick a deck under <strong>All</strong> and use its folder selector to move it here.
+                </>
+              )}
             </p>
           ) : null}
         </section>

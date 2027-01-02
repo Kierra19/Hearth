@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -24,6 +25,17 @@ import { clip } from "@/lib/study/shape";
 import { applyTheme } from "@/lib/study/themes";
 import type { Attempt, Deck, Profile, Question, Section, Settings, View } from "@/lib/study/types";
 import { defaultSettings, MAX_QUESTIONS, MAX_SECTIONS } from "@/lib/study/types";
+
+export type QuizPreset = {
+  deckId?: string;
+  topic?: string;
+  mode?: "set" | "due" | "flagged";
+};
+
+type UndoDeleteState = {
+  deck: Deck;
+  expiresAt: number;
+};
 
 type StudyApi = {
   ready: boolean;
@@ -56,6 +68,13 @@ type StudyApi = {
     backupMode: "disallow" | "merge" | "replace",
   ) => Promise<void>;
   deleteDeck: (id: string) => Promise<void>;
+  undoDelete: UndoDeleteState | null;
+  undoDeckDelete: () => void;
+  dismissUndoDelete: () => void;
+  toggleFlag: (questionId: string) => void;
+  quizPreset: QuizPreset | null;
+  launchQuiz: (preset: QuizPreset) => void;
+  clearQuizPreset: () => void;
   moveDeckToFolder: (id: string, folder: string) => Promise<void>;
   recordAttempt: (attempt: Attempt) => Promise<void>;
   patchSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -93,6 +112,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
   const [entered, setEntered] = useState(false);
+  const [undoDelete, setUndoDelete] = useState<UndoDeleteState | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const pendingDeleteDeckRef = useRef<Deck | null>(null);
+  const [quizPreset, setQuizPreset] = useState<QuizPreset | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -365,11 +388,96 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     [decks, patchSettings, settings.folders],
   );
 
-  const deleteDeck = useCallback(async (id: string) => {
-    await removeDeck(id);
-    setDecks((current) => current.filter((deck) => deck.id !== id));
-    setActiveId((current) => (current === id ? null : current));
-    setNotice("Deck removed from this device.");
+  const flushPendingDelete = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const pending = pendingDeleteDeckRef.current;
+    pendingDeleteDeckRef.current = null;
+    if (pending) {
+      void removeDeck(pending.id).catch(() => setNotice("Could not finish removing deck."));
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+      const pending = pendingDeleteDeckRef.current;
+      if (pending) {
+        void removeDeck(pending.id);
+      }
+    };
+  }, []);
+
+  const deleteDeck = useCallback(
+    async (id: string) => {
+      const target = decks.find((deck) => deck.id === id);
+      if (!target) return;
+      flushPendingDelete();
+      setDecks((current) => current.filter((deck) => deck.id !== id));
+      setActiveId((current) => (current === id ? null : current));
+      pendingDeleteDeckRef.current = target;
+      setUndoDelete({ deck: target, expiresAt: Date.now() + 5500 });
+      undoTimerRef.current = window.setTimeout(() => {
+        undoTimerRef.current = null;
+        const removed = pendingDeleteDeckRef.current;
+        pendingDeleteDeckRef.current = null;
+        setUndoDelete(null);
+        if (removed) {
+          void removeDeck(removed.id).catch(() => setNotice("Could not finish removing deck."));
+        }
+      }, 5500);
+    },
+    [decks, flushPendingDelete],
+  );
+
+  const undoDeckDelete = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const restored = pendingDeleteDeckRef.current;
+    pendingDeleteDeckRef.current = null;
+    setUndoDelete(null);
+    if (!restored) return;
+    setDecks((current) =>
+      [restored, ...current.filter((deck) => deck.id !== restored.id)].sort(
+        (a, b) => b.updatedAt - a.updatedAt,
+      ),
+    );
+    setNotice(`Restored “${restored.title}”.`);
+  }, []);
+
+  const dismissUndoDelete = useCallback(() => {
+    flushPendingDelete();
+    setUndoDelete(null);
+  }, [flushPendingDelete]);
+
+  const toggleFlag = useCallback((questionId: string) => {
+    setSettings((current) => {
+      const exists = current.flaggedIds.includes(questionId);
+      const flaggedIds = exists
+        ? current.flaggedIds.filter((id) => id !== questionId)
+        : [questionId, ...current.flaggedIds].slice(0, 500);
+      const next = { ...current, flaggedIds };
+      void saveSettings(next).catch(() => setNotice("Could not save that flag."));
+      return next;
+    });
+  }, []);
+
+  const launchQuiz = useCallback((preset: QuizPreset) => {
+    if (preset.deckId && preset.deckId !== "all") {
+      setActiveId(preset.deckId);
+    }
+    setQuizPreset(preset);
+    setViewState("quiz");
+  }, []);
+
+  const clearQuizPreset = useCallback(() => {
+    setQuizPreset(null);
   }, []);
 
   const recordAttempt = useCallback(async (attempt: Attempt) => {
@@ -439,6 +547,13 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       addQuestions,
       importText,
       deleteDeck,
+      undoDelete,
+      undoDeckDelete,
+      dismissUndoDelete,
+      toggleFlag,
+      quizPreset,
+      launchQuiz,
+      clearQuizPreset,
       moveDeckToFolder,
       recordAttempt,
       patchSettings,
@@ -470,6 +585,13 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       addQuestions,
       importText,
       deleteDeck,
+      undoDelete,
+      undoDeckDelete,
+      dismissUndoDelete,
+      toggleFlag,
+      quizPreset,
+      launchQuiz,
+      clearQuizPreset,
       moveDeckToFolder,
       recordAttempt,
       patchSettings,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Flag } from "lucide-react";
 import { isCorrect } from "@/lib/study/grade";
 import { dueQuestionIds } from "@/lib/study/due";
 import type { AnswerRecord, Attempt, Question, QuestionMode } from "@/lib/study/types";
@@ -8,7 +9,7 @@ import { Button, fieldClass } from "@/components/hearth/ui";
 
 type Item = { deckId: string; deckTitle: string; question: Question };
 type Phase = "pick" | "ask" | "reveal" | "done";
-type Mode = "set" | "due";
+type Mode = "set" | "due" | "flagged";
 
 const PAUSED_QUIZ_KEY = "hearth:paused-quiz";
 
@@ -204,6 +205,7 @@ export function Quiz() {
       : "all";
   const [source, setSource] = useState<string>(initialSource);
   const [mode, setMode] = useState<Mode>("set");
+  const [topicFilter, setTopicFilter] = useState<string>("__all__");
   const [count, setCount] = useState(study.settings.count);
   const [questionMode, setQuestionMode] = useState<QuestionMode>(study.settings.questionMode);
   const [phase, setPhase] = useState<Phase>("pick");
@@ -218,6 +220,16 @@ export function Quiz() {
   useEffect(() => {
     return () => study.setLocked(false);
   }, [study.setLocked]);
+
+  useEffect(() => {
+    if (!study.quizPreset) return;
+    const preset = study.quizPreset;
+    if (preset.deckId) setSource(preset.deckId);
+    if (preset.mode) setMode(preset.mode);
+    setTopicFilter(preset.topic ?? "__all__");
+    setPhase("pick");
+    study.clearQuizPreset();
+  }, [study.quizPreset, study.clearQuizPreset]);
 
   useEffect(() => {
     if ((phase === "ask" || phase === "reveal") && items.length > 0) {
@@ -256,11 +268,39 @@ export function Quiz() {
     () => dueQuestionIds(study.attempts, study.decks, safeSource, study.seatName),
     [study.attempts, study.decks, safeSource, study.seatName],
   );
+  const flaggedSet = useMemo(
+    () => new Set(study.settings.flaggedIds ?? []),
+    [study.settings.flaggedIds],
+  );
   const typedBase = useMemo(
     () => base.filter((item) => matchesQuestionMode(item.question.type, questionMode)),
     [base, questionMode],
   );
-  const pool = mode === "due" ? typedBase.filter((item) => dueIds.has(item.question.id)) : typedBase;
+  const availableTopics = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of typedBase) {
+      counts.set(item.question.topic, (counts.get(item.question.topic) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [typedBase]);
+  const safeTopic =
+    topicFilter === "__all__" || availableTopics.some(([topic]) => topic === topicFilter)
+      ? topicFilter
+      : "__all__";
+  const flaggedCount = useMemo(
+    () => typedBase.filter((item) => flaggedSet.has(item.question.id)).length,
+    [typedBase, flaggedSet],
+  );
+  const topicFiltered = useMemo(
+    () => (safeTopic === "__all__" ? typedBase : typedBase.filter((item) => item.question.topic === safeTopic)),
+    [typedBase, safeTopic],
+  );
+  const pool =
+    mode === "due"
+      ? topicFiltered.filter((item) => dueIds.has(item.question.id))
+      : mode === "flagged"
+        ? topicFiltered.filter((item) => flaggedSet.has(item.question.id))
+        : topicFiltered;
   const hiddenCount = base.length - typedBase.length;
   const lastSeen = useMemo(
     () => buildLastSeenMap(study.attempts, safeSource, study.seatName),
@@ -414,6 +454,11 @@ export function Quiz() {
         gradeCurrent();
         return;
       }
+      if (event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        study.toggleFlag(current.question.id);
+        return;
+      }
       if (phase !== "ask") return;
       const choices = current.question.choices;
       const digit = Number(event.key);
@@ -489,8 +534,48 @@ export function Quiz() {
               label="Due"
               detail={dueIds.size === 0 ? "Nothing missed yet" : `${dueIds.size} missed last time`}
             />
+            <Choice
+              on={mode === "flagged"}
+              onClick={() => setMode("flagged")}
+              label="Flagged"
+              detail={flaggedCount === 0 ? "Press F during a quiz" : `${flaggedCount} bookmarked`}
+            />
           </div>
         </fieldset>
+        {availableTopics.length > 1 ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-sm font-medium">Topic filter</legend>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTopicFilter("__all__")}
+                aria-pressed={safeTopic === "__all__"}
+                className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                  safeTopic === "__all__"
+                    ? "border-accent bg-accent text-accent-ink"
+                    : "border-line bg-sheet text-ink hover:border-accent"
+                }`}
+              >
+                All topics ({typedBase.length})
+              </button>
+              {availableTopics.map(([topic, topicCount]) => (
+                <button
+                  key={topic}
+                  type="button"
+                  onClick={() => setTopicFilter(topic)}
+                  aria-pressed={safeTopic === topic}
+                  className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                    safeTopic === topic
+                      ? "border-accent bg-accent text-accent-ink"
+                      : "border-line bg-sheet text-ink hover:border-accent"
+                  }`}
+                >
+                  {topic} ({topicCount})
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">Source</legend>
           <div className="flex flex-col gap-2">
@@ -561,9 +646,11 @@ export function Quiz() {
           {pool.length === 0
             ? mode === "due"
               ? "Nothing due yet"
-              : hiddenCount > 0
-                ? "No questions match this type — pick another"
-                : "This source has no questions"
+              : mode === "flagged"
+                ? "No flagged questions yet"
+                : hiddenCount > 0
+                  ? "No questions match this type — pick another"
+                  : "This source has no questions"
             : `Start round (${Math.min(count === 0 ? pool.length : count, pool.length)})`}
         </Button>
         {pool.length > 0 && count !== 0 && pool.length > count ? (
@@ -599,7 +686,22 @@ export function Quiz() {
                   key={`${record.questionId}-${idx}`}
                   className="rounded-2xl border border-line bg-sheet p-4"
                 >
-                  <p className="text-sm text-accent">{item.question.topic}</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-sm text-accent">{item.question.topic}</p>
+                    <button
+                      type="button"
+                      onClick={() => study.toggleFlag(item.question.id)}
+                      aria-pressed={flaggedSet.has(item.question.id)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs ${
+                        flaggedSet.has(item.question.id)
+                          ? "border-accent bg-accent text-accent-ink"
+                          : "border-line bg-paper text-muted hover:text-ink"
+                      }`}
+                    >
+                      <Flag className="size-3" aria-hidden="true" />
+                      {flaggedSet.has(item.question.id) ? "Flagged" : "Flag"}
+                    </button>
+                  </div>
                   <p className="mt-1 text-base">{item.question.prompt}</p>
                   <p className="mt-2 text-sm text-bad">You said: {record.given || "nothing"}</p>
                   <p className="text-sm text-good">Answer: {item.question.answer}</p>
@@ -629,16 +731,45 @@ export function Quiz() {
   if (!current) return null;
   const revealed = phase === "reveal";
   const correct = revealed && isCorrect(current.question, given);
+  const isFlagged = flaggedSet.has(current.question.id);
+  let streak = 0;
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    if (records[i]?.correct) streak += 1;
+    else break;
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm tabular-nums text-muted">
-          {index + 1} / {items.length}
-        </p>
-        <button type="button" className="min-h-11 px-2 text-sm text-muted" onClick={leave}>
-          Leave round
-        </button>
+        <div className="flex items-center gap-2.5">
+          <p className="text-sm tabular-nums text-muted">
+            {index + 1} / {items.length}
+          </p>
+          {streak >= 3 ? (
+            <span className="rounded-full bg-good-soft px-2.5 py-0.5 text-xs font-medium tabular-nums text-good">
+              {streak} in a row
+            </span>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => study.toggleFlag(current.question.id)}
+            aria-pressed={isFlagged}
+            title="Flag question (F)"
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${
+              isFlagged
+                ? "border-accent bg-accent text-accent-ink"
+                : "border-line bg-sheet text-muted hover:text-ink"
+            }`}
+          >
+            <Flag className="size-3.5" aria-hidden="true" />
+            {isFlagged ? "Flagged" : "Flag"}
+          </button>
+          <button type="button" className="min-h-11 px-2 text-sm text-muted hover:text-ink" onClick={leave}>
+            Leave round
+          </button>
+        </div>
       </div>
       <div className="h-1 overflow-hidden rounded-full bg-line">
         <div className="h-full bg-accent" style={{ width: `${(index / items.length) * 100}%` }} />
@@ -716,7 +847,7 @@ export function Quiz() {
           {current.question.explanation ? ` ${current.question.explanation}` : ""}
         </p>
       ) : (
-        <p className="text-sm text-muted">Keys 1–4 pick a choice. Enter checks and moves on.</p>
+        <p className="text-sm text-muted">Keys 1–4 pick a choice. Enter checks. F flags for later.</p>
       )}
     </div>
   );
