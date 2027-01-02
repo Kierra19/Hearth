@@ -28,6 +28,7 @@ const SettingsView = lazy(() => import("@/components/hearth/settings-view").then
 const CommandPalette = lazy(() => import("@/components/hearth/palette").then((m) => ({ default: m.CommandPalette })));
 import { Splash } from "@/components/hearth/splash";
 import { Startup } from "@/components/hearth/startup";
+import { FolderAssignModal } from "@/components/hearth/folder-modal";
 import { UpdateModal } from "@/components/hearth/update-modal";
 import { Notice } from "@/components/hearth/ui";
 import {
@@ -96,6 +97,14 @@ function Root() {
       {!study.entered ? <Startup /> : <Shell />}
       {showSplash && study.ready && study.settings.startupAnimation ? (
         <Splash onDone={() => setShowSplash(false)} />
+      ) : null}
+      {study.pendingFolderDeck ? (
+        <FolderAssignModal
+          deck={study.pendingFolderDeck}
+          folders={[...new Set([...(study.settings.folders ?? []), ...study.decks.flatMap((d) => (d.folder ? [d.folder] : []))])].sort((a, b) => a.localeCompare(b))}
+          onAssign={(folder) => void study.assignPendingFolder(folder)}
+          onSkip={study.dismissPendingFolder}
+        />
       ) : null}
       {startupUpdate ? (
         <UpdateModal

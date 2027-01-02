@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Flag } from "lucide-react";
+import { ChevronDown, Flag, Folder, Search, X } from "lucide-react";
 import { isCorrect } from "@/lib/study/grade";
 import { displayKeybind, matchesKeybind } from "@/lib/study/keys";
 import { playSound } from "@/lib/study/sound";
-import { dueQuestionIds } from "@/lib/study/due";
 import type { AnswerRecord, Attempt, Question, QuestionMode } from "@/lib/study/types";
 import { QUESTION_MODES, QUIZ_LENGTHS } from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
@@ -11,7 +10,7 @@ import { Button, fieldClass } from "@/components/hearth/ui";
 
 type Item = { deckId: string; deckTitle: string; question: Question };
 type Phase = "pick" | "ask" | "reveal" | "done" | "flashcards";
-type Mode = "set" | "due" | "flagged";
+type Mode = "set" | "missed" | "flagged";
 
 const PAUSED_QUIZ_KEY = "hearth:paused-quiz";
 
@@ -27,6 +26,36 @@ type PausedQuiz = {
   startedAt: number;
   savedAt: number;
 };
+
+
+function missedQuestionIds(
+  attempts: Attempt[],
+  decks: { id: string; questions: Question[] }[],
+  source: string,
+  seat?: string,
+): Set<string> {
+  const allowed = new Set<string>();
+  const chosen = source === "all" ? decks : decks.filter((deck) => deck.id === source);
+  for (const deck of chosen) {
+    for (const question of deck.questions) allowed.add(question.id);
+  }
+  const latest = new Map<string, boolean>();
+  const ordered = [...attempts].sort((a, b) => b.finishedAt - a.finishedAt);
+  for (const attempt of ordered) {
+    if (seat && attempt.seat !== seat) continue;
+    const inScope = source === "all" || attempt.deckId === source || attempt.deckId === "all";
+    if (!inScope) continue;
+    for (const answer of attempt.answers) {
+      if (!allowed.has(answer.questionId) || latest.has(answer.questionId)) continue;
+      latest.set(answer.questionId, answer.correct);
+    }
+  }
+  const missed = new Set<string>();
+  for (const [id, correct] of latest) {
+    if (!correct) missed.add(id);
+  }
+  return missed;
+}
 
 function matchesQuestionMode(type: Question["type"], mode: QuestionMode): boolean {
   if (mode === "all") return true;
@@ -82,6 +111,8 @@ function loadPausedQuiz(): PausedQuiz | null {
     const parsed = JSON.parse(raw) as PausedQuiz;
     if (!Array.isArray(parsed.items) || parsed.items.length === 0) return null;
     if (typeof parsed.index !== "number" || parsed.index >= parsed.items.length) return null;
+    const rawMode = parsed.mode as string;
+    if (rawMode === "due") parsed.mode = "missed";
     return parsed;
   } catch {
     return null;
@@ -208,6 +239,7 @@ export function Quiz() {
   const [source, setSource] = useState<string>(initialSource);
   const [mode, setMode] = useState<Mode>("set");
   const [topicFilter, setTopicFilter] = useState<string>("__all__");
+  const [folderFilter, setFolderFilter] = useState<string>("__all__");
   const [count, setCount] = useState(study.settings.count);
   const [questionMode, setQuestionMode] = useState<QuestionMode>(study.settings.questionMode);
   const [phase, setPhase] = useState<Phase>("pick");
@@ -318,16 +350,28 @@ export function Quiz() {
 
   const current = items[index];
   const base = useMemo(() => {
-    const chosen =
+    const chosenBySource =
       safeSource === "all" ? study.decks : study.decks.filter((deck) => deck.id === safeSource);
+    const chosen =
+      folderFilter === "__all__"
+        ? chosenBySource
+        : chosenBySource.filter((deck) => deck.folder === folderFilter);
     return chosen.flatMap((deck) =>
       deck.questions.map((question) => ({ deckId: deck.id, deckTitle: deck.title, question })),
     );
-  }, [safeSource, study.decks]);
-  const dueIds = useMemo(
-    () => dueQuestionIds(study.attempts, study.decks, safeSource, study.seatName),
+  }, [safeSource, folderFilter, study.decks]);
+  const missedIds = useMemo(
+    () => missedQuestionIds(study.attempts, study.decks, safeSource, study.seatName),
     [study.attempts, study.decks, safeSource, study.seatName],
   );
+  const availableFolders = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const deck of study.decks) {
+      if (!deck.folder) continue;
+      counts.set(deck.folder, (counts.get(deck.folder) ?? 0) + deck.questions.length);
+    }
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [study.decks]);
   const flaggedSet = useMemo(
     () => new Set(study.settings.flaggedIds ?? []),
     [study.settings.flaggedIds],
@@ -356,8 +400,8 @@ export function Quiz() {
     [typedBase, safeTopic],
   );
   const pool =
-    mode === "due"
-      ? topicFiltered.filter((item) => dueIds.has(item.question.id))
+    mode === "missed"
+      ? topicFiltered.filter((item) => missedIds.has(item.question.id))
       : mode === "flagged"
         ? topicFiltered.filter((item) => flaggedSet.has(item.question.id))
         : topicFiltered;
@@ -632,7 +676,7 @@ export function Quiz() {
           <p className="text-sm font-medium text-muted">Quiz · {study.seatName}</p>
           <h1 className="font-serif text-4xl text-ink">Practice from your local bank.</h1>
           <p className="text-muted">
-            Due questions track only what {study.seatName} missed last time. Shorter decks just use every question available.
+            Pick a deck, folder, or topic to drill — or study with Flashcards. Shorter decks use every question available.
           </p>
         </header>
         {pausedQuiz ? (
@@ -669,10 +713,10 @@ export function Quiz() {
               detail={`${typedBase.length} questions`}
             />
             <Choice
-              on={mode === "due"}
-              onClick={() => setMode("due")}
-              label="Due"
-              detail={dueIds.size === 0 ? "Nothing missed yet" : `${dueIds.size} missed last time`}
+              on={mode === "missed"}
+              onClick={() => setMode("missed")}
+              label="Missed"
+              detail={missedIds.size === 0 ? "Nothing missed yet" : `${missedIds.size} missed last time`}
             />
             <Choice
               on={mode === "flagged"}
@@ -682,39 +726,26 @@ export function Quiz() {
             />
           </div>
         </fieldset>
-        {availableTopics.length > 1 ? (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="text-sm font-medium">Topic filter</legend>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setTopicFilter("__all__")}
-                aria-pressed={safeTopic === "__all__"}
-                className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
-                  safeTopic === "__all__"
-                    ? "border-accent bg-accent text-accent-ink"
-                    : "border-line bg-sheet text-ink hover:border-accent"
-                }`}
-              >
-                All topics ({typedBase.length})
-              </button>
-              {availableTopics.map(([topic, topicCount]) => (
-                <button
-                  key={topic}
-                  type="button"
-                  onClick={() => setTopicFilter(topic)}
-                  aria-pressed={safeTopic === topic}
-                  className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
-                    safeTopic === topic
-                      ? "border-accent bg-accent text-accent-ink"
-                      : "border-line bg-sheet text-ink hover:border-accent"
-                  }`}
-                >
-                  {topic} ({topicCount})
-                </button>
-              ))}
-            </div>
-          </fieldset>
+        {availableTopics.length > 0 || availableFolders.length > 0 ? (
+          <TopicFolderDropdown
+            folders={availableFolders}
+            topics={availableTopics}
+            selectedFolder={folderFilter}
+            selectedTopic={safeTopic}
+            totalCount={typedBase.length}
+            onSelectAll={() => {
+              setFolderFilter("__all__");
+              setTopicFilter("__all__");
+            }}
+            onSelectFolder={(folder) => {
+              setFolderFilter(folder);
+              setTopicFilter("__all__");
+              setSource("all");
+            }}
+            onSelectTopic={(topic) => {
+              setTopicFilter(topic);
+            }}
+          />
         ) : null}
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">Source</legend>
@@ -729,7 +760,7 @@ export function Quiz() {
               <Choice
                 key={deck.id}
                 on={safeSource === deck.id}
-                onClick={() => setSource(deck.id)}
+                onClick={() => { setSource(deck.id); setFolderFilter("__all__"); }}
                 label={deck.title}
                 detail={`${deck.questions.length} questions`}
               />
@@ -800,8 +831,8 @@ export function Quiz() {
         <div className="flex flex-wrap gap-2">
           <Button onClick={begin} disabled={pool.length === 0} className="flex-1">
             {pool.length === 0
-              ? mode === "due"
-                ? "Nothing due yet"
+              ? mode === "missed"
+                ? "Nothing missed yet"
                 : mode === "flagged"
                   ? "No flagged questions yet"
                   : hiddenCount > 0
@@ -1162,5 +1193,222 @@ function Choice({
       <span className="font-medium text-ink">{text}</span>
       <span className="text-sm tabular-nums text-muted">{detail}</span>
     </button>
+  );
+}
+
+type DropdownOption = {
+  kind: "folder" | "topic";
+  name: string;
+  count: number;
+};
+
+function TopicFolderDropdown({
+  folders,
+  topics,
+  selectedFolder,
+  selectedTopic,
+  totalCount,
+  onSelectAll,
+  onSelectFolder,
+  onSelectTopic,
+}: {
+  folders: [string, number][];
+  topics: [string, number][];
+  selectedFolder: string;
+  selectedTopic: string;
+  totalCount: number;
+  onSelectAll: () => void;
+  onSelectFolder: (folder: string) => void;
+  onSelectTopic: (topic: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDocClick(event: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const allOptions = useMemo<DropdownOption[]>(() => {
+    const items: DropdownOption[] = [];
+    for (const [name, count] of folders) items.push({ kind: "folder", name, count });
+    for (const [name, count] of topics) items.push({ kind: "topic", name, count });
+    return items;
+  }, [folders, topics]);
+
+  const query = search.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!query) return allOptions;
+    const startsWith: DropdownOption[] = [];
+    const contains: DropdownOption[] = [];
+    for (const option of allOptions) {
+      const lower = option.name.toLowerCase();
+      if (lower.startsWith(query)) startsWith.push(option);
+      else if (lower.includes(query)) contains.push(option);
+    }
+    return [...startsWith, ...contains];
+  }, [allOptions, query]);
+
+  const hasMore = matches.length > 5;
+  const visible = expanded ? matches : matches.slice(0, 5);
+
+  const activeLabel =
+    selectedTopic !== "__all__"
+      ? selectedTopic
+      : selectedFolder !== "__all__"
+        ? `Folder: ${selectedFolder}`
+        : `All topics (${totalCount})`;
+
+  return (
+    <div ref={containerRef} className="relative flex flex-col gap-1.5">
+      <span className="text-sm font-medium text-ink">Topic / Folder filter</span>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((prev) => !prev);
+          setExpanded(false);
+        }}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className={`${fieldClass} flex items-center justify-between gap-2 text-left`}
+      >
+        <span className="truncate">{activeLabel}</span>
+        <ChevronDown
+          className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open ? (
+        <div
+          className="absolute left-0 right-0 top-full z-30 mt-1 flex flex-col overflow-hidden rounded-2xl border border-line bg-sheet shadow-xl"
+          role="listbox"
+          aria-label="Filter by topic or folder"
+        >
+          <div className="relative border-b border-line bg-paper p-2">
+            <Search
+              className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setExpanded(false);
+              }}
+              placeholder="Search folders or topics (e.g. ea → earth)…"
+              aria-label="Search folders or topics"
+              autoFocus
+              className="h-9 w-full rounded-xl border border-line bg-sheet pl-8 pr-8 text-sm text-ink outline-none focus:border-accent"
+            />
+            {search ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setExpanded(false);
+                }}
+                aria-label="Clear search"
+                className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-muted hover:text-ink"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="max-h-72 overflow-y-auto p-1.5">
+            <button
+              type="button"
+              role="option"
+              aria-selected={selectedFolder === "__all__" && selectedTopic === "__all__"}
+              onClick={() => {
+                onSelectAll();
+                setSearch("");
+                setOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm ${
+                selectedFolder === "__all__" && selectedTopic === "__all__"
+                  ? "bg-accent text-accent-ink"
+                  : "text-ink hover:bg-paper"
+              }`}
+            >
+              <span className="font-medium">All topics</span>
+              <span className="text-xs opacity-75">{totalCount}</span>
+            </button>
+
+            {visible.length === 0 ? (
+              <p className="px-3 py-3 text-xs text-muted">
+                No folders or topics match “{search.trim()}”.
+              </p>
+            ) : (
+              visible.map((option) => {
+                const isSelected =
+                  option.kind === "folder"
+                    ? selectedFolder === option.name && selectedTopic === "__all__"
+                    : selectedTopic === option.name;
+                return (
+                  <button
+                    key={`${option.kind}:${option.name}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      if (option.kind === "folder") onSelectFolder(option.name);
+                      else onSelectTopic(option.name);
+                      setSearch("");
+                      setOpen(false);
+                    }}
+                    className={`mt-0.5 flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm ${
+                      isSelected
+                        ? "bg-accent text-accent-ink"
+                        : "text-ink hover:bg-paper"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      {option.kind === "folder" ? (
+                        <Folder className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                      ) : null}
+                      <span className="truncate">{option.name}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5 text-[11px] opacity-75">
+                      <span className="rounded-full border border-current/25 px-1.5 py-0.5">
+                        {option.kind === "folder" ? "Folder" : "Topic"}
+                      </span>
+                      <span className="tabular-nums">{option.count}</span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+
+            {hasMore && !expanded ? (
+              <button
+                type="button"
+                onClick={() => setExpanded(true)}
+                className="mt-0.5 flex w-full items-center justify-center rounded-xl border border-dashed border-line px-3 py-2 text-xs font-medium text-muted hover:border-accent hover:text-ink"
+              >
+                … Show more ({matches.length - 5} more)
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }

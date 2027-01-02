@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { Download, FileText, Folder, FolderPlus, Merge, Search, Upload, X } from "lucide-react";
 import { deckJson, downloadText, slug } from "@/lib/study/export-html";
 import { parseImport } from "@/lib/study/import";
-import { dueQuestionIds } from "@/lib/study/due";
 import { extractFile, extractString } from "@/lib/study/text";
 import { useStudy } from "@/components/hearth/study-context";
 import { Button, fieldClass } from "@/components/hearth/ui";
@@ -20,7 +19,7 @@ export function Library() {
   const [addingFolder, setAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [query, setQuery] = useState("");
-  const [sortBy, setSortBy] = useState<"recent" | "name" | "due" | "questions">("recent");
+  const [sortBy, setSortBy] = useState<"recent" | "name" | "questions">("recent");
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeIds, setMergeIds] = useState<string[]>([]);
   const [mergeTitle, setMergeTitle] = useState("");
@@ -122,10 +121,8 @@ export function Library() {
 
   const empty = study.ready && study.decks.length === 0;
   const deckStats = useMemo(() => {
-    const dueByDeckId = new Map<string, number>();
     const latestByDeckId = new Map<string, { score: number; total: number }>();
     let totalQuestions = 0;
-    let totalDue = 0;
     let latest: { score: number; total: number } | null = null;
     for (const attempt of study.attempts) {
       if (attempt.seat !== study.seatName) continue;
@@ -136,15 +133,10 @@ export function Library() {
     }
     for (const deck of study.decks) {
       totalQuestions += deck.questions.length;
-      const due = dueQuestionIds(study.attempts, [deck], deck.id, study.seatName).size;
-      dueByDeckId.set(deck.id, due);
-      totalDue += due;
     }
     return {
-      dueByDeckId,
       latestByDeckId,
       totalQuestions,
-      totalDue,
       latestScore: latest ? `${latest.score}/${latest.total}` : "—",
     };
   }, [study.attempts, study.decks, study.seatName]);
@@ -165,17 +157,13 @@ export function Library() {
     });
     return [...filtered].sort((a, b) => {
       if (sortBy === "name") return a.title.localeCompare(b.title);
-      if (sortBy === "due") {
-        const dueDiff = (deckStats.dueByDeckId.get(b.id) ?? 0) - (deckStats.dueByDeckId.get(a.id) ?? 0);
-        return dueDiff !== 0 ? dueDiff : b.updatedAt - a.updatedAt;
-      }
       if (sortBy === "questions") {
         const qDiff = b.questions.length - a.questions.length;
         return qDiff !== 0 ? qDiff : b.updatedAt - a.updatedAt;
       }
       return b.updatedAt - a.updatedAt;
     });
-  }, [study.decks, activeFolder, normalizedQuery, sortBy, deckStats.dueByDeckId]);
+  }, [study.decks, activeFolder, normalizedQuery, sortBy]);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
@@ -204,9 +192,9 @@ export function Library() {
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
-            <p className="text-xs text-muted">Due for {study.seatName}</p>
+            <p className="text-xs text-muted">Folders</p>
             <p className="mt-0.5 font-serif text-2xl font-semibold tabular-nums text-ink">
-              {deckStats.totalDue}
+              {allFolders.length}
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
@@ -417,7 +405,6 @@ export function Library() {
               >
                 <option value="recent">Sort: Recent</option>
                 <option value="name">Sort: Name (A–Z)</option>
-                <option value="due">Sort: Most due</option>
                 <option value="questions">Sort: Most questions</option>
               </select>
               {study.decks.length >= 2 ? (
@@ -513,7 +500,6 @@ export function Library() {
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {visibleDecks.map((deck) => {
             const last = deckStats.latestByDeckId.get(deck.id);
-            const due = deckStats.dueByDeckId.get(deck.id) ?? 0;
             return (
               <li
                 key={deck.id}
@@ -543,7 +529,6 @@ export function Library() {
                         Your last score: {last.score}/{last.total}
                       </p>
                     ) : null}
-                    {due > 0 ? <p className="mt-1 text-sm text-accent">{due} due for {study.seatName}</p> : null}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">

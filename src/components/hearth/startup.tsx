@@ -1,19 +1,11 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ArrowRight, Camera, Plus, X } from "lucide-react";
-import { dueQuestionIds } from "@/lib/study/due";
 import { readImageAsDataUrl } from "@/lib/study/images";
 import { useStudy } from "@/components/hearth/study-context";
 import { Button, fieldClass } from "@/components/hearth/ui";
 
 export function Startup() {
   const study = useStudy();
-  const dueByProfile = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const profile of study.settings.profiles) {
-      map.set(profile.id, dueQuestionIds(study.attempts, study.decks, "all", profile.name).size);
-    }
-    return map;
-  }, [study.settings.profiles, study.attempts, study.decks]);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState<string | undefined>(undefined);
@@ -69,8 +61,8 @@ export function Startup() {
           </h1>
           <p className="max-w-md text-sm text-muted">
             {study.settings.profiles.length === 0
-              ? "Create your local profile to track your own decks, due queues, and scores."
-              : "Pick your profile to load your own due queue and score history."}
+              ? "Create your local profile to track your own decks and score history."
+              : "Pick your profile to load your own decks, study progress, and score history."}
           </p>
         </header>
 
@@ -157,7 +149,6 @@ export function Startup() {
             {study.settings.profiles.map((profile) => {
               const initial = profile.name.trim().charAt(0).toUpperCase() || "?";
               const rounds = study.attempts.filter((a) => a.seat === profile.name).length;
-              const due = dueByProfile.get(profile.id) ?? 0;
               return (
                 <button
                   key={profile.id}
@@ -188,7 +179,7 @@ export function Startup() {
                       {study.ready
                         ? rounds === 0
                           ? `${study.decks.length} deck${study.decks.length === 1 ? "" : "s"} ready`
-                          : `${rounds} round${rounds === 1 ? "" : "s"}${due > 0 ? ` · ${due} due` : " · caught up"}`
+                          : `${rounds} round${rounds === 1 ? "" : "s"}`
                         : "Opening desk…"}
                     </p>
                   </div>

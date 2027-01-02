@@ -29,7 +29,7 @@ import { defaultSettings, MAX_QUESTIONS, MAX_SECTIONS } from "@/lib/study/types"
 export type QuizPreset = {
   deckId?: string;
   topic?: string;
-  mode?: "set" | "due" | "flagged";
+  mode?: "set" | "missed" | "flagged";
   format?: "quiz" | "flashcards";
 };
 
@@ -48,6 +48,11 @@ type StudyApi = {
   activeId: string | null;
   active: Deck | null;
   openDeck: (id: string, view?: View) => void;
+  readerShowFolders: boolean;
+  showReaderFolders: () => void;
+  pendingFolderDeck: Deck | null;
+  assignPendingFolder: (folder: string) => Promise<void>;
+  dismissPendingFolder: () => void;
   busy: string | null;
   notice: string | null;
   setNotice: (notice: string | null) => void;
@@ -121,6 +126,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const undoTimerRef = useRef<number | null>(null);
   const pendingDeleteDeckRef = useRef<Deck | null>(null);
   const [quizPreset, setQuizPreset] = useState<QuizPreset | null>(null);
+  const [readerShowFolders, setReaderShowFolders] = useState(true);
+  const [pendingFolderDeckId, setPendingFolderDeckId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,6 +156,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         setNotice("Finish or leave the quiz before switching.");
         return;
       }
+      if (next === "read") setReaderShowFolders(true);
       setViewState(next);
     },
     [locked, view],
@@ -156,7 +164,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   const openDeck = useCallback((id: string, next: View = "read") => {
     setActiveId(id);
+    if (next === "read") setReaderShowFolders(false);
     setViewState(next);
+  }, []);
+
+  const showReaderFolders = useCallback(() => {
+    setReaderShowFolders(true);
   }, []);
 
   const patchSettings = useCallback(async (patch: Partial<Settings>) => {
@@ -303,6 +316,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         await saveDeck(deck);
         setDecks((current) => [deck, ...current]);
         setActiveId(deck.id);
+        setReaderShowFolders(false);
+        setPendingFolderDeckId(deck.id);
         setViewState("read");
         setNotice(
           `Built “${deck.title}” offline — ${deck.sections.length} section${deck.sections.length === 1 ? "" : "s"}, ${deck.questions.length} question${deck.questions.length === 1 ? "" : "s"}. Nothing left your device.`,
@@ -403,6 +418,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       await saveDeck(parsed.deck);
       setDecks((current) => [parsed.deck, ...current.filter((deck) => deck.id !== parsed.deck.id)]);
       setActiveId(parsed.deck.id);
+      setReaderShowFolders(false);
+      setPendingFolderDeckId(parsed.deck.id);
       setViewState("read");
       setNotice(`Imported “${parsed.deck.title}” locally — nothing sent anywhere.`);
     },
@@ -570,6 +587,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       await saveDeck(merged);
       setDecks((current) => [merged, ...current]);
       setActiveId(merged.id);
+      setReaderShowFolders(false);
+      setPendingFolderDeckId(merged.id);
       setViewState("read");
       setNotice(`Merged ${chosen.length} decks into “${merged.title}” (${merged.questions.length} questions).`);
     },
@@ -637,6 +656,22 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     () => decks.find((deck) => deck.id === activeId) ?? null,
     [decks, activeId],
   );
+  const pendingFolderDeck = useMemo(
+    () => (pendingFolderDeckId ? decks.find((deck) => deck.id === pendingFolderDeckId) ?? null : null),
+    [decks, pendingFolderDeckId],
+  );
+  const assignPendingFolder = useCallback(
+    async (folder: string) => {
+      const targetId = pendingFolderDeckId;
+      setPendingFolderDeckId(null);
+      if (!targetId) return;
+      await moveDeckToFolder(targetId, folder);
+    },
+    [pendingFolderDeckId, moveDeckToFolder],
+  );
+  const dismissPendingFolder = useCallback(() => {
+    setPendingFolderDeckId(null);
+  }, []);
   const activeProfile = useMemo(
     () =>
       settings.profiles.find((profile) => profile.id === settings.activeProfileId) ??
@@ -657,6 +692,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       activeId,
       active,
       openDeck,
+      readerShowFolders,
+      showReaderFolders,
+      pendingFolderDeck,
+      assignPendingFolder,
+      dismissPendingFolder,
       busy,
       notice,
       setNotice,
@@ -701,6 +741,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       activeId,
       active,
       openDeck,
+      readerShowFolders,
+      showReaderFolders,
+      pendingFolderDeck,
+      assignPendingFolder,
+      dismissPendingFolder,
       busy,
       notice,
       locked,

@@ -1,10 +1,10 @@
-export const APP_VERSION = "1.0.10";
-export const APP_RELEASE_DATE = "2027-01-02";
+export const APP_VERSION = "1.1.0";
+export const APP_RELEASE_DATE = "2027-01-03";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
 const UPDATE_LOG_KEY = "hearth:update-log";
 const MAX_LOG_ENTRIES = 200;
-const MAX_LOG_BYTES = 2_000_000; // 2 MB cap (1–4 MB range), prunes oldest 1–2 entries when reached.
+const MAX_LOG_BYTES = 3_000_000; // 3 MB cap, prunes oldest 1–2 entries only when exceeded.
 
 export type ChangelogSections = {
   added: string[];
@@ -39,6 +39,23 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Folder-first Reading view: Read now opens on a Folders overview showing your folders and deck counts — pick a folder to browse its topics, then open a topic to read
+- Add-to-Folder popup modal whenever you add, import, create, or merge a deck/topic — quickly assign it to an existing folder or create a new folder inline
+- Searchable Topic & Folder dropdown in Quiz setup replacing horizontal topic chips — type to live-filter folders and topics (up to 5 matches shown, plus an expandable \`...\` "Show more" row for additional matches)
+- Nested AI Instruction & Template download configurator in Settings with 4 primary choices (Full, MCQ, True / False, Identification) and exact ratio presets so downloaded JSON templates and instructions match your chosen split
+- Repo-level \`RELEASE_NOTES.md\` wired directly into the GitHub Release workflow so releases automatically display full curated notes without manual pasting
+
+### Changed
+- Removed the Due system completely (due queues, due counts, due badges, and "Most due" sort) across Startup, Desk, Reader, Quiz, and Scores for a simpler study & quiz experience
+- Replaced the Quiz "Due" pool with a clean "Missed" pool alongside Whole set and Flagged
+- Bumped Update Log cache limit from 2 MB to 3 MB while continuing to prune the oldest entries only when over the cap
+- Desk summary strip now tracks Decks, Folders, Questions, and Last score
+- Version bumped to v1.1.0
+
+### Fixed
+- Fixed \`isPlaceholderReleaseNotes()\` so standalone GitHub auto-generated \`**Full Changelog**: https://...\` lines without \`### Added\` / \`### Changed\` / \`### Fixed\` headings are treated as placeholders and auto-heal from built-in notes (fixes cached \`v1.0.9\` and \`v1.0.10\` entries)`;
+
+export const V1_0_10_RELEASE_NOTES = `### Added
 - Dynamic remappable keybinds in Settings → Keyboard Shortcuts (click any key pill to rebind, duplicate-key warnings, plus Reset to defaults)
 - New Settings → Sound & Audio menu with 5 built-in synth sound packs (Chime, Marimba, Soft Pop, Crisp Tick, Retro 8-bit), volume slider, flashcard flip cue toggle, and live Test buttons
 - Custom audio uploads (.mp3, .wav, .ogg up to 2 MB each, stored offline) for Correct, Wrong, and Round complete sounds
@@ -186,7 +203,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.10", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.1.0", date: "2027-01-03", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.10", date: "2027-01-02", notes: V1_0_10_RELEASE_NOTES },
   { version: "1.0.9", date: "2027-01-02", notes: V1_0_9_RELEASE_NOTES },
   { version: "1.0.8", date: "2027-01-02", notes: V1_0_8_RELEASE_NOTES },
   { version: "1.0.7", date: "2027-01-02", notes: V1_0_7_RELEASE_NOTES },
@@ -232,8 +250,11 @@ function compareSemverDesc(a: string, b: string): number {
 function isPlaceholderReleaseNotes(notes: string): boolean {
   const trimmed = notes.trim();
   if (!trimmed) return true;
+  const hasCuratedHeading = /^###\s+(added|changed|fixed)/im.test(trimmed);
   if (/download the windows installer.*below to install or update hearth/i.test(trimmed)) return true;
-  if (/^##\s+what's changed/i.test(trimmed) && !/^###\s+(added|changed|fixed)/im.test(trimmed)) return true;
+  if (/^##\s+what's changed/i.test(trimmed) && !hasCuratedHeading) return true;
+  // Treat standalone GitHub auto-generated "**Full Changelog**: https://..." lines as placeholders.
+  if (!hasCuratedHeading && /\*{0,2}full\s+changelog\*{0,2}:\s*https?:\/\//i.test(trimmed)) return true;
   return false;
 }
 

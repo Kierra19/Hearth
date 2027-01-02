@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
   Check,
   CheckCircle2,
   Circle,
   Download,
+  FileText,
+  Folder,
   Layers,
   Pencil,
   Plus,
@@ -68,6 +71,7 @@ export function Reader() {
   const [editingQuestion, setEditingQuestion] = useState<QuestionDraft | null>(null);
   const [addingQuestion, setAddingQuestion] = useState<QuestionDraft | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
 
   useEffect(() => {
     setQuery("");
@@ -76,6 +80,42 @@ export function Reader() {
     setAddingQuestion(null);
     setEditorError(null);
   }, [deck?.id]);
+
+  useEffect(() => {
+    if (study.readerShowFolders) {
+      setOpenFolder(null);
+    }
+  }, [study.readerShowFolders]);
+
+  const folderGroups = useMemo(() => {
+    const names = new Set<string>(study.settings.folders ?? []);
+    const byFolder = new Map<string, typeof study.decks>();
+    const unfiled: typeof study.decks = [];
+    for (const item of study.decks) {
+      if (item.folder) {
+        names.add(item.folder);
+        const list = byFolder.get(item.folder) ?? [];
+        list.push(item);
+        byFolder.set(item.folder, list);
+      } else {
+        unfiled.push(item);
+      }
+    }
+    const folders = [...names].sort((a, b) => a.localeCompare(b)).map((name) => {
+      const decks = byFolder.get(name) ?? [];
+      return {
+        name,
+        decks,
+        deckCount: decks.length,
+        questionCount: decks.reduce((sum, d) => sum + d.questions.length, 0),
+      };
+    });
+    return {
+      folders,
+      unfiled,
+      unfiledQuestions: unfiled.reduce((sum, d) => sum + d.questions.length, 0),
+    };
+  }, [study.decks, study.settings.folders]);
 
   const readSet = useMemo(
     () => new Set(study.settings.readSectionIds ?? []),
@@ -130,14 +170,125 @@ export function Reader() {
     );
   }, [deck, normalizedQuery]);
 
-  if (!deck) {
+  if (study.readerShowFolders || !deck) {
+    if (study.decks.length === 0) {
+      return (
+        <div className="mx-auto flex max-w-xl flex-col gap-4">
+          <h1 className="font-serif text-4xl text-ink">Nothing to read yet.</h1>
+          <p className="text-muted">Drop notes or import a deck from the desk to start organizing folders.</p>
+          <Button variant="ghost" className="self-start" onClick={() => study.setView("library")}>
+            Back to the desk
+          </Button>
+        </div>
+      );
+    }
+
+    if (openFolder !== null) {
+      const isUnfiled = openFolder === "__unfiled__";
+      const folderDecks = isUnfiled
+        ? folderGroups.unfiled
+        : folderGroups.folders.find((f) => f.name === openFolder)?.decks ?? [];
+      const heading = isUnfiled ? "Unfiled" : openFolder;
+      return (
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+          <header className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => setOpenFolder(null)}
+              className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-muted hover:text-ink"
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              All folders
+            </button>
+            <h1 className="font-serif text-4xl text-ink">{heading}</h1>
+            <p className="text-sm text-muted">
+              {folderDecks.length} topic{folderDecks.length === 1 ? "" : "s"} in this folder. Pick one to open the reviewer.
+            </p>
+          </header>
+
+          {folderDecks.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-line bg-sheet px-4 py-6 text-sm text-muted">
+              This folder has no topics yet. Add or move a deck from the Desk.
+            </p>
+          ) : (
+            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {folderDecks.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => study.openDeck(item.id, "read")}
+                    className="flex h-full w-full flex-col items-start gap-3 rounded-2xl border border-line bg-sheet p-5 text-left transition-colors hover:border-accent"
+                  >
+                    <span className="flex size-10 items-center justify-center rounded-xl bg-paper text-accent">
+                      <FileText className="size-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs text-muted">{item.subject}</p>
+                      <h2 className="mt-0.5 font-serif text-xl text-ink">{item.title}</h2>
+                      <p className="mt-1 text-xs text-muted">
+                        {item.sections.length} section{item.sections.length === 1 ? "" : "s"} · {item.questions.length} question{item.questions.length === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    }
+
     return (
-      <div className="mx-auto flex max-w-xl flex-col gap-4">
-        <h1 className="font-serif text-4xl text-ink">Nothing open.</h1>
-        <p className="text-muted">Pick a deck from the desk, or drop new notes first.</p>
-        <Button variant="ghost" className="self-start" onClick={() => study.setView("library")}>
-          Back to the desk
-        </Button>
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+        <header className="flex flex-col gap-2">
+          <p className="text-sm font-medium text-muted">Reading</p>
+          <h1 className="font-serif text-4xl text-ink md:text-5xl">Folders</h1>
+          <p className="max-w-xl text-base text-muted">
+            Pick a folder to browse the topics inside it, then open any topic to read or quiz.
+          </p>
+        </header>
+
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {folderGroups.folders.map((folder) => (
+            <li key={folder.name}>
+              <button
+                type="button"
+                onClick={() => setOpenFolder(folder.name)}
+                className="flex h-full w-full flex-col items-start gap-4 rounded-2xl border border-line bg-sheet p-5 text-left transition-colors hover:border-accent"
+              >
+                <span className="flex size-11 items-center justify-center rounded-xl bg-paper text-accent">
+                  <Folder className="size-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="truncate font-serif text-2xl text-ink">{folder.name}</h2>
+                  <p className="mt-1 text-sm tabular-nums text-muted">
+                    {folder.deckCount} topic{folder.deckCount === 1 ? "" : "s"} · {folder.questionCount} question{folder.questionCount === 1 ? "" : "s"}
+                  </p>
+                </div>
+              </button>
+            </li>
+          ))}
+
+          {folderGroups.unfiled.length > 0 ? (
+            <li>
+              <button
+                type="button"
+                onClick={() => setOpenFolder("__unfiled__")}
+                className="flex h-full w-full flex-col items-start gap-4 rounded-2xl border border-dashed border-line bg-sheet/80 p-5 text-left transition-colors hover:border-accent"
+              >
+                <span className="flex size-11 items-center justify-center rounded-xl bg-paper text-muted">
+                  <Folder className="size-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-serif text-2xl text-ink">Unfiled</h2>
+                  <p className="mt-1 text-sm tabular-nums text-muted">
+                    {folderGroups.unfiled.length} topic{folderGroups.unfiled.length === 1 ? "" : "s"} · {folderGroups.unfiledQuestions} question{folderGroups.unfiledQuestions === 1 ? "" : "s"}
+                  </p>
+                </div>
+              </button>
+            </li>
+          ) : null}
+        </ul>
       </div>
     );
   }
@@ -286,8 +437,22 @@ export function Reader() {
             </form>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium text-muted">{deck.subject}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (deck.folder) setOpenFolder(deck.folder);
+                      study.showReaderFolders();
+                    }}
+                    className="inline-flex items-center gap-1 hover:text-ink"
+                  >
+                    <ArrowLeft className="size-3.5" aria-hidden="true" />
+                    Folders
+                  </button>
+                  <span aria-hidden="true">/</span>
+                  <span>{deck.folder ?? deck.subject}</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => {

@@ -20,7 +20,14 @@ import {
   Users,
 } from "lucide-react";
 import { downloadText } from "@/lib/study/export-html";
-import { TEMPLATE_JSON, TEMPLATE_TXT } from "@/lib/study/template";
+import {
+  buildTemplateInstructions,
+  buildTemplateJson,
+  getPresetsForPrimary,
+  getTemplatePreset,
+  TEMPLATE_PRIMARIES,
+  type TemplatePrimary,
+} from "@/lib/study/template";
 import { readImageAsDataUrl } from "@/lib/study/images";
 import { extractString } from "@/lib/study/text";
 import { FONT_PRESETS, resolveFontPreset, resolveThemeColors, THEME_PRESETS } from "@/lib/study/themes";
@@ -1026,37 +1033,7 @@ export function SettingsView() {
       ) : null}
 
       {activeCategory === "template" ? (
-        <div className="flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-4">
-          <p className="text-sm text-muted">
-            Give these files to any external AI to convert a PDF or lecture notes into a Hearth deck (detailed cited reviewer + balanced quiz bank).
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                void downloadText("hearth-template.json", TEMPLATE_JSON, "application/json")
-                  .then((outcome) => {
-                    if (outcome === "saved") study.setNotice("Saved hearth-template.json.");
-                  })
-                  .catch(() => study.setNotice("Could not save hearth-template.json."));
-              }}
-            >
-              Download JSON template
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                void downloadText("hearth-instructions.txt", TEMPLATE_TXT, "text/plain")
-                  .then((outcome) => {
-                    if (outcome === "saved") study.setNotice("Saved hearth-instructions.txt.");
-                  })
-                  .catch(() => study.setNotice("Could not save hearth-instructions.txt."));
-              }}
-            >
-              Download instructions
-            </Button>
-          </div>
-        </div>
+        <TemplateConfigurator onNotice={(msg) => study.setNotice(msg)} />
       ) : null}
 
       {activeCategory === "updates" ? (
@@ -1583,6 +1560,97 @@ function SoundPanel({ study }: { study: ReturnType<typeof useStudy> }) {
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+function TemplateConfigurator({ onNotice }: { onNotice: (msg: string) => void }) {
+  const [primary, setPrimary] = useState<TemplatePrimary>("mcq");
+  const subPresets = getPresetsForPrimary(primary);
+  const [presetId, setPresetId] = useState<string>(subPresets[0]?.id ?? "mcq-75-tf-25");
+
+  const activePreset = subPresets.some((p) => p.id === presetId)
+    ? getTemplatePreset(presetId)
+    : subPresets[0]!;
+
+  function handlePrimaryChange(next: TemplatePrimary) {
+    setPrimary(next);
+    const nextList = getPresetsForPrimary(next);
+    if (nextList[0]) {
+      setPresetId(nextList[0].id);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-4">
+      <p className="text-sm text-muted">
+        Pick your question format and ratio before downloading. Hearth generates matching AI instructions and a JSON template with full source-fidelity reviewer rules, unsegregated difficulty mix, I–IV statement MCQs, option-length parity, and alias-friendly identification grading.
+      </p>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+          Primary type
+          <select
+            value={primary}
+            onChange={(event) => handlePrimaryChange(event.target.value as TemplatePrimary)}
+            className={fieldClass}
+          >
+            {TEMPLATE_PRIMARIES.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+          Mix / ratio
+          <select
+            value={activePreset.id}
+            onChange={(event) => setPresetId(event.target.value)}
+            className={fieldClass}
+          >
+            {subPresets.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <p className="rounded-xl border border-line bg-paper px-3 py-2 text-xs text-muted">
+        Selected split: <span className="font-medium text-ink">{activePreset.summary}</span>
+      </p>
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="ghost"
+          onClick={() => {
+            const filename = `hearth-template-${activePreset.fileSlug}.json`;
+            void downloadText(filename, buildTemplateJson(activePreset.id), "application/json")
+              .then((outcome) => {
+                if (outcome === "saved") onNotice(`Saved ${filename}.`);
+              })
+              .catch(() => onNotice(`Could not save ${filename}.`));
+          }}
+        >
+          Download JSON template
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            const filename = `hearth-instructions-${activePreset.fileSlug}.txt`;
+            void downloadText(filename, buildTemplateInstructions(activePreset.id), "text/plain")
+              .then((outcome) => {
+                if (outcome === "saved") onNotice(`Saved ${filename}.`);
+              })
+              .catch(() => onNotice(`Could not save ${filename}.`));
+          }}
+        >
+          Download instructions
+        </Button>
       </div>
     </div>
   );
