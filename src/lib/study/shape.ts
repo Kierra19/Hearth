@@ -1,4 +1,5 @@
-import type { Attempt, CornerStyleId, Deck, FontPresetId, Profile, Question, QuestionMode, QuestionType, Section, Settings, TextSizeId, ThemeColors, ThemePresetId } from "@/lib/study/types";
+import type { AmbientKind } from "@/lib/study/ambient";
+import type { Attempt, CornerStyleId, Deck, FolderMeta, FontPresetId, Profile, Question, QuestionMode, QuestionType, ReaderHighlight, Section, Settings, TextSizeId, ThemeColors, ThemePresetId } from "@/lib/study/types";
 import { isValidImageDataUrl } from "@/lib/study/images";
 import { DEFAULT_KEYBINDS, type KeybindAction, type KeybindMap } from "@/lib/study/keys";
 import { isValidAudioDataUrl, type CustomSounds, type SoundPackId } from "@/lib/study/sound";
@@ -166,26 +167,23 @@ export function toAttempt(input: unknown): Attempt | null {
   const row = rec(input);
   if (!row) return null;
   const answers = Array.isArray(row.answers) ? row.answers : [];
-  const clean = answers
-    .map((item) => {
-      const answer = rec(item);
-      if (!answer) return null;
-      const questionId = clip(answer.questionId, 80);
-      if (!questionId) return null;
-      return {
-        questionId,
-        given: clip(answer.given, 240),
-        correct: Boolean(answer.correct),
-        confidence:
-          answer.confidence === "guessed"
-            ? ("guessed" as const)
-            : answer.confidence === "sure"
-              ? ("sure" as const)
-              : undefined,
-      };
-    })
-    .filter((item): item is Attempt["answers"][number] => Boolean(item))
-    .slice(0, MAX_QUESTIONS);
+  const clean: Attempt["answers"] = [];
+  for (const item of answers) {
+    if (clean.length >= MAX_QUESTIONS) break;
+    const answer = rec(item);
+    if (!answer) continue;
+    const questionId = clip(answer.questionId, 80);
+    if (!questionId) continue;
+    const rowAnswer: Attempt["answers"][number] = {
+      questionId,
+      given: clip(answer.given, 240),
+      correct: Boolean(answer.correct),
+    };
+    if (answer.confidence === "guessed" || answer.confidence === "sure") {
+      rowAnswer.confidence = answer.confidence;
+    }
+    clean.push(rowAnswer);
+  }
   const total = typeof row.total === "number" ? row.total : clean.length;
   const score = typeof row.score === "number" ? row.score : clean.filter((item) => item.correct).length;
   if (!total) return null;

@@ -776,6 +776,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, []);
 
 
+  const activeProfile = useMemo(
+    () =>
+      settings.profiles.find((profile) => profile.id === settings.activeProfileId) ??
+      settings.profiles[0] ??
+      null,
+    [settings.profiles, settings.activeProfileId],
+  );
+  const seatName = activeProfile?.name || "You";
+
   const launchWeakSpots = useCallback(() => {
     const qTopic = new Map<string, string>();
     for (const deck of decks) {
@@ -877,14 +886,6 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const dismissPendingFolder = useCallback(() => {
     setPendingFolderDeckId(null);
   }, []);
-  const activeProfile = useMemo(
-    () =>
-      settings.profiles.find((profile) => profile.id === settings.activeProfileId) ??
-      settings.profiles[0] ??
-      null,
-    [settings.profiles, settings.activeProfileId],
-  );
-  const seatName = activeProfile?.name || "You";
 
   const api = useMemo<StudyApi>(
     () => ({
