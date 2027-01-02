@@ -74,6 +74,7 @@ export type PlaySoundOptions = {
   pack?: SoundPackId;
   volume?: number; // 0..100
   customSounds?: CustomSounds;
+  streak?: number;
 };
 
 export function playSound(kind: SoundCueKind, options: PlaySoundOptions = {}): void {
@@ -88,7 +89,7 @@ export function playSound(kind: SoundCueKind, options: PlaySoundOptions = {}): v
       const audio = new Audio(customUrl);
       audio.volume = vol;
       void audio.play().catch(() => {
-        playSynth(kind, options.pack ?? "chime", vol);
+        playSynth(kind, options.pack ?? "chime", vol, options.streak ?? 0);
       });
       return;
     } catch {
@@ -96,10 +97,11 @@ export function playSound(kind: SoundCueKind, options: PlaySoundOptions = {}): v
     }
   }
 
-  playSynth(kind, options.pack ?? "chime", vol);
+  playSynth(kind, options.pack ?? "chime", vol, options.streak ?? 0);
 }
 
-function playSynth(kind: SoundCueKind, pack: SoundPackId, vol: number): void {
+function playSynth(kind: SoundCueKind, pack: SoundPackId, vol: number, streak = 0): void {
+  const pitchBoost = kind === "correct" && streak >= 3 ? Math.pow(1.045, Math.min(streak - 2, 10)) : 1;
   const g = vol * 0.1;
   const wave: OscillatorType =
     pack === "marimba"
@@ -116,7 +118,7 @@ function playSynth(kind: SoundCueKind, pack: SoundPackId, vol: number): void {
 
   if (pack === "tick") {
     if (kind === "correct") {
-      tone(1040, 35, "sine", gAdj * 0.7, 0);
+      tone(1040 * pitchBoost, 35, "sine", gAdj * 0.7, 0);
     } else if (kind === "wrong") {
       tone(280, 70, "triangle", gAdj * 0.7, 0);
     } else {
@@ -128,8 +130,8 @@ function playSynth(kind: SoundCueKind, pack: SoundPackId, vol: number): void {
 
   if (pack === "pop") {
     if (kind === "correct") {
-      tone(520, 65, "sine", gAdj * 0.9, 0);
-      tone(740, 70, "sine", gAdj * 0.8, 45);
+      tone(520 * pitchBoost, 65, "sine", gAdj * 0.9, 0);
+      tone(740 * pitchBoost, 70, "sine", gAdj * 0.8, 45);
     } else if (kind === "wrong") {
       tone(260, 85, "sine", gAdj * 0.9, 0);
       tone(190, 95, "sine", gAdj * 0.7, 55);
@@ -142,8 +144,8 @@ function playSynth(kind: SoundCueKind, pack: SoundPackId, vol: number): void {
   }
 
   if (kind === "correct") {
-    tone(587.33, pack === "marimba" ? 80 : 95, wave, gAdj * 0.85, 0);
-    tone(880, pack === "marimba" ? 110 : 120, wave, gAdj * 0.75, 70);
+    tone(587.33 * pitchBoost, pack === "marimba" ? 80 : 95, wave, gAdj * 0.85, 0);
+    tone(880 * pitchBoost, pack === "marimba" ? 110 : 120, wave, gAdj * 0.75, 70);
   } else if (kind === "wrong") {
     tone(246.94, 130, wave, gAdj * 0.8, 0);
     tone(196, 150, wave, gAdj * 0.65, 85);

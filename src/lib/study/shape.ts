@@ -176,6 +176,12 @@ export function toAttempt(input: unknown): Attempt | null {
         questionId,
         given: clip(answer.given, 240),
         correct: Boolean(answer.correct),
+        confidence:
+          answer.confidence === "guessed"
+            ? ("guessed" as const)
+            : answer.confidence === "sure"
+              ? ("sure" as const)
+              : undefined,
       };
     })
     .filter((item): item is Attempt["answers"][number] => Boolean(item))
@@ -202,6 +208,7 @@ const VALID_MODES = new Set<QuestionMode>(["mcq-tf", "all", "mcq", "tf", "short"
 const VALID_TEXT_SIZES = new Set<TextSizeId>(["compact", "default", "large"]);
 const VALID_CORNERS = new Set<CornerStyleId>(["sharp", "soft", "round"]);
 const VALID_SOUND_PACKS = new Set<SoundPackId>(["chime", "marimba", "pop", "tick", "retro"]);
+const VALID_AMBIENT = new Set<AmbientKind>(["off", "rain", "brown", "crackle", "custom"]);
 
 function hexOr(value: unknown, fallback: string): string {
   return typeof value === "string" && HEX_RE.test(value) ? value.toLowerCase() : fallback;
@@ -332,5 +339,68 @@ export function toSettings(input: unknown): Settings {
     readerWidth: row.readerWidth === "focused" ? "focused" : "wide",
     customGreeting: clip(row.customGreeting, 80),
     customColors: toThemeColors(row.customColors),
+    folderMeta: (() => {
+      const fm = rec(row.folderMeta);
+      const out: Record<string, FolderMeta> = {};
+      if (!fm) return out;
+      for (const [k, v] of Object.entries(fm).slice(0, 48)) {
+        const entry = rec(v);
+        if (!entry) continue;
+        out[clip(k, 40)] = {
+          color: typeof entry.color === "string" && HEX_RE.test(entry.color) ? entry.color.toLowerCase() : undefined,
+          icon: typeof entry.icon === "string" ? clip(entry.icon, 8) : undefined,
+        };
+      }
+      return out;
+    })(),
+    questionNotes: (() => {
+      const qn = rec(row.questionNotes);
+      const out: Record<string, string> = {};
+      if (!qn) return out;
+      for (const [k, v] of Object.entries(qn).slice(0, 1000)) {
+        if (typeof v === "string" && v.trim()) {
+          out[clip(k, 80)] = clip(v, 280);
+        }
+      }
+      return out;
+    })(),
+    readerHighlights: (() => {
+      const rh = rec(row.readerHighlights);
+      const out: Record<string, ReaderHighlight[]> = {};
+      if (!rh) return out;
+      for (const [deckId, listRaw] of Object.entries(rh).slice(0, 120)) {
+        if (!Array.isArray(listRaw)) continue;
+        const clean: ReaderHighlight[] = [];
+        for (const item of listRaw.slice(0, 60)) {
+          const entry = rec(item);
+          if (!entry) continue;
+          const text = clip(entry.text, 280);
+          if (!text) continue;
+          const colorRaw = entry.color;
+          const color = colorRaw === "sage" || colorRaw === "rose" ? colorRaw : "amber";
+          clean.push({
+            id: clip(entry.id, 64) || newId("hl"),
+            text,
+            color,
+            note: typeof entry.note === "string" && entry.note.trim() ? clip(entry.note, 220) : undefined,
+            createdAt: typeof entry.createdAt === "number" ? entry.createdAt : Date.now(),
+          });
+        }
+        if (clean.length > 0) out[clip(deckId, 80)] = clean;
+      }
+      return out;
+    })(),
+    lastBackupAt: typeof row.lastBackupAt === "number" ? row.lastBackupAt : undefined,
+    hasSeenTutorial: typeof row.hasSeenTutorial === "boolean" ? row.hasSeenTutorial : defaultSettings.hasSeenTutorial,
+    confidenceRating: typeof row.confidenceRating === "boolean" ? row.confidenceRating : defaultSettings.confidenceRating,
+    strikeThroughChoices: typeof row.strikeThroughChoices === "boolean" ? row.strikeThroughChoices : defaultSettings.strikeThroughChoices,
+    typoTolerantId: typeof row.typoTolerantId === "boolean" ? row.typoTolerantId : defaultSettings.typoTolerantId,
+    readerHotkeys: typeof row.readerHotkeys === "boolean" ? row.readerHotkeys : defaultSettings.readerHotkeys,
+    showHintsInQuiz: typeof row.showHintsInQuiz === "boolean" ? row.showHintsInQuiz : defaultSettings.showHintsInQuiz,
+    comboEffects: typeof row.comboEffects === "boolean" ? row.comboEffects : defaultSettings.comboEffects,
+    ambientKind: typeof row.ambientKind === "string" && VALID_AMBIENT.has(row.ambientKind as AmbientKind) ? (row.ambientKind as AmbientKind) : defaultSettings.ambientKind,
+    ambientVolume: typeof row.ambientVolume === "number" && Number.isFinite(row.ambientVolume) ? Math.max(0, Math.min(100, Math.round(row.ambientVolume))) : defaultSettings.ambientVolume,
+    ambientTrackId: typeof row.ambientTrackId === "string" && row.ambientTrackId.trim() ? clip(row.ambientTrackId, 80) : undefined,
+    miniMode: typeof row.miniMode === "boolean" ? row.miniMode : defaultSettings.miniMode,
   };
 }

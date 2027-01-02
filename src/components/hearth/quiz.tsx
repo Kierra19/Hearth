@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Flag, Folder, Search, X } from "lucide-react";
+import { Check, ChevronDown, Download, Flag, Folder, Lightbulb, MessageSquarePlus, Search, X } from "lucide-react";
 import { isCorrect } from "@/lib/study/grade";
 import { displayKeybind, matchesKeybind } from "@/lib/study/keys";
 import { playSound } from "@/lib/study/sound";
 import type { AnswerRecord, Attempt, Question, QuestionMode } from "@/lib/study/types";
 import { QUESTION_MODES, QUIZ_LENGTHS } from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
+import { downloadText, slug, summaryCardSvg } from "@/lib/study/export-html";
+import { TutorialButton } from "@/components/hearth/tutorial";
 import { Button, fieldClass } from "@/components/hearth/ui";
 
 type Item = { deckId: string; deckTitle: string; question: Question };
@@ -240,6 +242,15 @@ export function Quiz() {
   const [mode, setMode] = useState<Mode>("set");
   const [topicFilter, setTopicFilter] = useState<string>("__all__");
   const [folderFilter, setFolderFilter] = useState<string>("__all__");
+  const [selectedFolders, setSelectedFolders] = useState<string[]>([]);
+  const [presetTopics, setPresetTopics] = useState<string[]>([]);
+  const [timeAttackSec, setTimeAttackSec] = useState<number>(0);
+  const [questionSecondsLeft, setQuestionSecondsLeft] = useState<number | null>(null);
+  const [confidence, setConfidence] = useState<"sure" | "guessed">("sure");
+  const [struckChoices, setStruckChoices] = useState<Record<string, boolean>>({});
+  const [showHint, setShowHint] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
   const [count, setCount] = useState(study.settings.count);
   const [questionMode, setQuestionMode] = useState<QuestionMode>(study.settings.questionMode);
   const [phase, setPhase] = useState<Phase>("pick");
@@ -289,12 +300,29 @@ export function Quiz() {
     return () => window.clearTimeout(id);
   }, [phase, secondsLeft]);
 
+
+  useEffect(() => {
+    if (phase !== "ask" || questionSecondsLeft === null) return;
+    if (questionSecondsLeft <= 0) {
+      gradeCurrent();
+      return;
+    }
+    const id = window.setTimeout(
+      () => setQuestionSecondsLeft((s) => (s === null ? null : s - 1)),
+      1000,
+    );
+    return () => window.clearTimeout(id);
+  }, [phase, questionSecondsLeft]);
+
   useEffect(() => {
     if (!study.quizPreset) return;
     const preset = study.quizPreset;
     if (preset.deckId) setSource(preset.deckId);
     if (preset.mode) setMode(preset.mode);
     setTopicFilter(preset.topic ?? "__all__");
+    setSelectedFolders(preset.folders ?? []);
+    setPresetTopics(preset.topics ?? []);
+    if (preset.folders && preset.folders.length > 0) setSource("all");
     if (preset.format === "flashcards") {
       const targetDeck = preset.deckId && preset.deckId !== "all"
         ? study.decks.filter((d) => d.id === preset.deckId)
@@ -352,14 +380,20 @@ export function Quiz() {
   const base = useMemo(() => {
     const chosenBySource =
       safeSource === "all" ? study.decks : study.decks.filter((deck) => deck.id === safeSource);
+    const activeFolders =
+      selectedFolders.length > 0
+        ? selectedFolders
+        : folderFilter !== "__all__"
+          ? [folderFilter]
+          : [];
     const chosen =
-      folderFilter === "__all__"
+      activeFolders.length === 0
         ? chosenBySource
-        : chosenBySource.filter((deck) => deck.folder === folderFilter);
+        : chosenBySource.filter((deck) => deck.folder && activeFolders.includes(deck.folder));
     return chosen.flatMap((deck) =>
       deck.questions.map((question) => ({ deckId: deck.id, deckTitle: deck.title, question })),
     );
-  }, [safeSource, folderFilter, study.decks]);
+  }, [safeSource, folderFilter, selectedFolders, study.decks]);
   const missedIds = useMemo(
     () => missedQuestionIds(study.attempts, study.decks, safeSource, study.seatName),
     [study.attempts, study.decks, safeSource, study.seatName],
@@ -395,10 +429,14 @@ export function Quiz() {
     () => typedBase.filter((item) => flaggedSet.has(item.question.id)).length,
     [typedBase, flaggedSet],
   );
-  const topicFiltered = useMemo(
-    () => (safeTopic === "__all__" ? typedBase : typedBase.filter((item) => item.question.topic === safeTopic)),
-    [typedBase, safeTopic],
-  );
+  const topicFiltered = useMemo(() => {
+    if (safeTopic !== "__all__") return typedBase.filter((item) => item.question.topic === safeTopic);
+    if (presetTopics.length > 0) {
+      const set = new Set(presetTopics);
+      return typedBase.filter((item) => set.has(item.question.topic));
+    }
+    return typedBase;
+  }, [typedBase, safeTopic, presetTopics]);
   const pool =
     mode === "missed"
       ? topicFiltered.filter((item) => missedIds.has(item.question.id))
@@ -425,7 +463,12 @@ export function Quiz() {
     setRecords([]);
     setStartedAt(Date.now());
     setSaved(false);
-    setSecondsLeft(timerMinutes > 0 ? timerMinutes * 60 : null);
+    setSecondsLeft(timeAttackSec > 0 ? 60 * 60 : timerMinutes > 0 ? timerMinutes * 60 : null);
+    setQuestionSecondsLeft(timeAttackSec > 0 ? timeAttackSec : null);
+    setConfidence("sure");
+    setStruckChoices({});
+    setShowHint(false);
+    setNoteOpen(false);
     study.setLocked(true);
     setPhase("ask");
   }
@@ -473,9 +516,33 @@ export function Quiz() {
 
   function gradeCurrent() {
     if (!current) return;
-    const correct = isCorrect(current.question, given);
-    if (study.settings.soundCues) playSound(correct ? "correct" : "wrong", { pack: study.settings.soundPack, volume: study.settings.soundVolume, customSounds: study.settings.customSounds });
-    const next = [...records, { questionId: current.question.id, given, correct }];
+    const correct = isCorrect(current.question, given, { typoTolerant: study.settings.typoTolerantId });
+    let nextStreak = 0;
+    if (correct) {
+      nextStreak = 1;
+      for (let i = records.length - 1; i >= 0; i -= 1) {
+        if (records[i]?.correct) nextStreak += 1;
+        else break;
+      }
+    }
+    if (study.settings.soundCues) {
+      playSound(correct ? "correct" : "wrong", {
+        pack: study.settings.soundPack,
+        volume: study.settings.soundVolume,
+        customSounds: study.settings.customSounds,
+        streak: study.settings.comboEffects ? nextStreak : 0,
+      });
+    }
+    setQuestionSecondsLeft(null);
+    const next: AnswerRecord[] = [
+      ...records,
+      {
+        questionId: current.question.id,
+        given,
+        correct,
+        confidence: study.settings.confidenceRating ? confidence : undefined,
+      },
+    ];
     setRecords(next);
     if (study.settings.reveal) {
       setPhase("reveal");
@@ -503,6 +570,11 @@ export function Quiz() {
     }
     setIndex((value) => value + 1);
     setGiven("");
+    setConfidence("sure");
+    setStruckChoices({});
+    setShowHint(false);
+    setNoteOpen(false);
+    setQuestionSecondsLeft(timeAttackSec > 0 ? timeAttackSec : null);
     setPhase("ask");
   }
 
@@ -731,18 +803,33 @@ export function Quiz() {
             folders={availableFolders}
             topics={availableTopics}
             selectedFolder={folderFilter}
+            selectedFolders={selectedFolders}
             selectedTopic={safeTopic}
             totalCount={typedBase.length}
             onSelectAll={() => {
               setFolderFilter("__all__");
+              setSelectedFolders([]);
+              setPresetTopics([]);
               setTopicFilter("__all__");
             }}
+            onToggleFolder={(folder) => {
+              setPresetTopics([]);
+              setTopicFilter("__all__");
+              setSource("all");
+              setSelectedFolders((curr) =>
+                curr.includes(folder) ? curr.filter((f) => f !== folder) : [...curr, folder],
+              );
+              setFolderFilter("__all__");
+            }}
             onSelectFolder={(folder) => {
+              setPresetTopics([]);
+              setSelectedFolders([folder]);
               setFolderFilter(folder);
               setTopicFilter("__all__");
               setSource("all");
             }}
             onSelectTopic={(topic) => {
+              setPresetTopics([]);
               setTopicFilter(topic);
             }}
           />
@@ -828,6 +915,24 @@ export function Quiz() {
             <option value={60}>60 minutes</option>
           </select>
         </label>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium text-ink">Time Attack (60 min + shot clock)</span>
+            <TutorialButton onClick={() => study.openFeatureTutorial("timeAttack", "Time Attack")} />
+          </div>
+          <select
+            value={timeAttackSec}
+            onChange={(event) => setTimeAttackSec(Number(event.target.value))}
+            aria-label="Time Attack shot clock"
+            className={fieldClass}
+          >
+            <option value={0}>Off (normal pace)</option>
+            <option value={10}>10 sec per question (60 min cap)</option>
+            <option value={15}>15 sec per question (60 min cap)</option>
+            <option value={20}>20 sec per question (60 min cap)</option>
+            <option value={30}>30 sec per question (60 min cap)</option>
+          </select>
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button onClick={begin} disabled={pool.length === 0} className="flex-1">
             {pool.length === 0
@@ -979,13 +1084,31 @@ export function Quiz() {
     const misses = records
       .map((record, recordIndex) => ({ record, item: items[recordIndex] }))
       .filter((entry) => entry.item && !entry.record.correct);
+    const luckyGuesses = records
+      .map((record, recordIndex) => ({ record, item: items[recordIndex] }))
+      .filter((entry) => entry.item && entry.record.correct && entry.record.confidence === "guessed");
+    let bestStreak = 0;
+    let run = 0;
+    for (const r of records) {
+      if (r.correct) {
+        run += 1;
+        if (run > bestStreak) bestStreak = run;
+      } else {
+        run = 0;
+      }
+    }
+    const durationSec = startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : 0;
+    const roundTitle = [...new Set(items.map((it) => it.deckTitle))].length === 1 ? items[0]!.deckTitle : "Whole desk";
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
         <p className="text-sm font-medium text-muted">{study.seatName}</p>
         <h1 className="font-serif text-5xl tabular-nums text-ink">
           {score}/{records.length}
         </h1>
-        <p className="text-muted">Saved locally on this device.</p>
+        <p className="text-muted">
+          Saved locally on this device · Best streak: {bestStreak}
+          {luckyGuesses.length > 0 ? ` · ${luckyGuesses.length} lucky guess${luckyGuesses.length === 1 ? "" : "es"}` : ""}
+        </p>
         {misses.length > 0 ? (
           <ul className="flex flex-col gap-4">
             {misses.map(({ record, item }, idx) =>
@@ -1025,6 +1148,40 @@ export function Quiz() {
         )}
         <div className="flex flex-wrap gap-2">
           {misses.length > 0 ? <Button onClick={retryMissed}>Retry missed</Button> : null}
+          {luckyGuesses.length > 0 ? (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const retryItems = luckyGuesses.flatMap((e) => (e.item ? [e.item] : []));
+                startRound(randomizeRoundChoices(shuffle(retryItems)));
+              }}
+            >
+              Retry lucky guesses ({luckyGuesses.length})
+            </Button>
+          ) : null}
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const svg = summaryCardSvg({
+                title: roundTitle,
+                seat: study.seatName,
+                score,
+                total: records.length,
+                durationSec,
+                bestStreak,
+                luckyGuesses: luckyGuesses.length,
+                dateLabel: new Date().toISOString().slice(0, 10),
+              });
+              const filename = `hearth-summary-${slug(roundTitle)}.svg`;
+              void downloadText(filename, svg, "image/svg+xml").then((o) => {
+                if (o === "saved") study.setNotice(`Saved summary card ${filename}.`);
+              });
+            }}
+          >
+            <Download className="size-4" aria-hidden="true" />
+            Save summary card
+          </Button>
+          <TutorialButton onClick={() => study.openFeatureTutorial("summaryCard", "Summary Card")} />
           <Button variant={misses.length > 0 ? "ghost" : "primary"} onClick={() => setPhase("pick")}>
             Quiz again
           </Button>
@@ -1038,7 +1195,7 @@ export function Quiz() {
 
   if (!current) return null;
   const revealed = phase === "reveal";
-  const correct = revealed && isCorrect(current.question, given);
+  const correct = revealed && isCorrect(current.question, given, { typoTolerant: study.settings.typoTolerantId });
   const isFlagged = flaggedSet.has(current.question.id);
   let streak = 0;
   for (let i = records.length - 1; i >= 0; i -= 1) {
@@ -1046,8 +1203,18 @@ export function Quiz() {
     else break;
   }
 
+  const existingNote = study.settings.questionNotes?.[current.question.id] ?? "";
+  const feverClass =
+    study.settings.comboEffects && streak >= 5
+      ? streak >= 15
+        ? "rounded-3xl ring-2 ring-accent/60 p-4 shadow-lg"
+        : streak >= 10
+          ? "rounded-3xl ring-2 ring-good/50 p-4 shadow-md"
+          : "rounded-3xl ring-1 ring-good/40 p-4"
+      : "";
+
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+    <div className={`mx-auto flex w-full max-w-2xl flex-col gap-6 transition-all ${feverClass}`}>
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <p className="text-sm tabular-nums text-muted">
@@ -1062,9 +1229,18 @@ export function Quiz() {
               {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}
             </span>
           ) : null}
+          {questionSecondsLeft !== null ? (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ${
+                questionSecondsLeft <= 5 ? "bg-bad-soft text-bad" : "border border-accent bg-sheet text-accent"
+              }`}
+            >
+              {questionSecondsLeft}s
+            </span>
+          ) : null}
           {streak >= 3 ? (
-            <span className="rounded-full bg-good-soft px-2.5 py-0.5 text-xs font-medium tabular-nums text-good">
-              {streak} in a row
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ${streak >= 10 && study.settings.comboEffects ? "bg-accent text-accent-ink" : "bg-good-soft text-good"}`}>
+              {streak} in a row{study.settings.comboEffects && streak >= 5 ? " 🔥" : ""}
             </span>
           ) : null}
         </div>
@@ -1096,6 +1272,24 @@ export function Quiz() {
           {current.deckTitle} · {label(current.question.type)}{study.settings.showQuizTopic ? ` · ${current.question.topic}` : ""}
         </p>
         <h1 className="font-serif text-3xl text-ink md:text-4xl">{current.question.prompt}</h1>
+        {!revealed && existingNote && study.settings.showHintsInQuiz ? (
+          <div className="pt-1">
+            {showHint ? (
+              <p className="rounded-xl border border-line bg-sheet px-3 py-2 text-xs italic text-muted">
+                Hint: {existingNote}
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowHint(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sheet px-3 py-1 text-xs text-muted hover:border-accent hover:text-ink"
+              >
+                <Lightbulb className="size-3.5 text-accent" aria-hidden="true" />
+                Show personal hint
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
       {current.question.type === "short" ? (
         <form
@@ -1114,14 +1308,38 @@ export function Quiz() {
             placeholder="Type the answer"
             aria-label="Answer"
           />
-          <Button type="submit" disabled={!revealed && !given.trim()}>
-            {revealed ? "Next" : "Check"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" className="flex-1" disabled={!revealed && !given.trim()}>
+              {revealed ? "Next" : "Check"}
+            </Button>
+            {!revealed && study.settings.confidenceRating ? (
+              <div className="inline-flex rounded-xl border border-line bg-sheet p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setConfidence("sure")}
+                  aria-pressed={confidence === "sure"}
+                  className={`rounded-lg px-2.5 py-1 font-medium ${confidence === "sure" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"}`}
+                >
+                  Sure
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfidence("guessed")}
+                  aria-pressed={confidence === "guessed"}
+                  className={`rounded-lg px-2.5 py-1 font-medium ${confidence === "guessed" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"}`}
+                >
+                  Guessed
+                </button>
+              </div>
+            ) : null}
+          </div>
         </form>
       ) : (
         <div className="flex flex-col gap-2">
           {current.question.choices.map((choice, choiceIndex) => {
             const selected = given === choice;
+            const choiceKey = `${current.question.id}:${choiceIndex}`;
+            const struck = study.settings.strikeThroughChoices && Boolean(struckChoices[choiceKey]);
             const show = revealed && (choice === current.question.answer || selected);
             const tone = !show
               ? selected
@@ -1131,22 +1349,61 @@ export function Quiz() {
                 ? "border-good bg-good-soft"
                 : "border-bad bg-bad-soft";
             return (
-              <button
-                key={`${current.question.id}-c-${choiceIndex}`}
-                type="button"
-                disabled={revealed}
-                onClick={() => setGiven(choice)}
-                className={`min-h-11 rounded-xl border px-4 py-3 text-left text-base ${tone}`}
-              >
-                <span className="mr-2 tabular-nums text-muted">{choiceIndex + 1}</span>
-                {choice}
-              </button>
+              <div key={choiceKey} className="flex items-stretch gap-1.5">
+                <button
+                  type="button"
+                  disabled={revealed}
+                  onClick={() => setGiven(choice)}
+                  onContextMenu={(event) => {
+                    if (!study.settings.strikeThroughChoices || revealed) return;
+                    event.preventDefault();
+                    setStruckChoices((prev) => ({ ...prev, [choiceKey]: !prev[choiceKey] }));
+                  }}
+                  className={`min-h-11 flex-1 rounded-xl border px-4 py-3 text-left text-base transition ${tone} ${struck && !show ? "line-through opacity-45" : ""}`}
+                >
+                  <span className="mr-2 tabular-nums text-muted">{choiceIndex + 1}</span>
+                  {choice}
+                </button>
+                {study.settings.strikeThroughChoices && !revealed && current.question.type === "mcq" ? (
+                  <button
+                    type="button"
+                    onClick={() => setStruckChoices((prev) => ({ ...prev, [choiceKey]: !prev[choiceKey] }))}
+                    title={struck ? "Restore choice" : "Strike out choice"}
+                    aria-label={struck ? `Restore choice ${choiceIndex + 1}` : `Strike out choice ${choiceIndex + 1}`}
+                    className={`inline-flex w-9 shrink-0 items-center justify-center rounded-xl border text-xs ${struck ? "border-accent bg-paper text-accent" : "border-line bg-sheet text-muted hover:text-ink"}`}
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
             );
           })}
           {!revealed ? (
-            <Button className="mt-2" disabled={!given} onClick={gradeCurrent}>
-              Check
-            </Button>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button className="flex-1" disabled={!given} onClick={gradeCurrent}>
+                Check
+              </Button>
+              {study.settings.confidenceRating ? (
+                <div className="inline-flex rounded-xl border border-line bg-sheet p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setConfidence("sure")}
+                    aria-pressed={confidence === "sure"}
+                    className={`rounded-lg px-2.5 py-1 font-medium ${confidence === "sure" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"}`}
+                  >
+                    Sure
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfidence("guessed")}
+                    aria-pressed={confidence === "guessed"}
+                    className={`rounded-lg px-2.5 py-1 font-medium ${confidence === "guessed" ? "bg-accent text-accent-ink" : "text-muted hover:text-ink"}`}
+                  >
+                    Guessed
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ) : (
             <Button className="mt-2" onClick={() => advance(records)}>
               Next
@@ -1155,14 +1412,55 @@ export function Quiz() {
         </div>
       )}
       {revealed ? (
-        <p
-          className={`rounded-xl px-4 py-3 text-sm ${
-            correct ? "bg-good-soft text-good" : "bg-bad-soft text-bad"
-          }`}
-        >
-          {correct ? "Right." : `Not quite. ${current.question.answer}`}
-          {current.question.explanation ? ` ${current.question.explanation}` : ""}
-        </p>
+        <div className="flex flex-col gap-2">
+          <p
+            className={`rounded-xl px-4 py-3 text-sm ${
+              correct ? "bg-good-soft text-good" : "bg-bad-soft text-bad"
+            }`}
+          >
+            {correct ? "Right." : `Not quite. ${current.question.answer}`}
+            {current.question.explanation ? ` ${current.question.explanation}` : ""}
+          </p>
+          {noteOpen ? (
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void study.setQuestionNote(current.question.id, noteDraft);
+                setNoteOpen(false);
+                study.setNotice("Saved personal note.");
+              }}
+            >
+              <input
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                maxLength={280}
+                autoFocus
+                placeholder="1-line memory hook or hint for next time…"
+                className={`${fieldClass} min-w-[200px] flex-1`}
+              />
+              <Button type="submit">Save note</Button>
+              <Button type="button" variant="ghost" onClick={() => setNoteOpen(false)}>Cancel</Button>
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setNoteDraft(existingNote);
+                  setNoteOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sheet px-3 py-1 text-xs text-muted hover:border-accent hover:text-ink"
+              >
+                <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+                {existingNote ? "Edit personal note" : "+ Note / Hint"}
+              </button>
+              {existingNote ? (
+                <span className="text-xs italic text-muted">“{existingNote}”</span>
+              ) : null}
+            </div>
+          )}
+        </div>
       ) : (
         <p className="text-sm text-muted">Keys 1–4 pick a choice · {displayKeybind(study.settings.keybinds.check)} checks · {displayKeybind(study.settings.keybinds.flag)} flags.</p>
       )}
@@ -1206,18 +1504,22 @@ function TopicFolderDropdown({
   folders,
   topics,
   selectedFolder,
+  selectedFolders,
   selectedTopic,
   totalCount,
   onSelectAll,
-  onSelectFolder,
+  onToggleFolder,
+  onSelectFolder: _onSelectFolder,
   onSelectTopic,
 }: {
   folders: [string, number][];
   topics: [string, number][];
   selectedFolder: string;
+  selectedFolders: string[];
   selectedTopic: string;
   totalCount: number;
   onSelectAll: () => void;
+  onToggleFolder: (folder: string) => void;
   onSelectFolder: (folder: string) => void;
   onSelectTopic: (topic: string) => void;
 }) {
@@ -1270,9 +1572,13 @@ function TopicFolderDropdown({
   const activeLabel =
     selectedTopic !== "__all__"
       ? selectedTopic
-      : selectedFolder !== "__all__"
-        ? `Folder: ${selectedFolder}`
-        : `All topics (${totalCount})`;
+      : selectedFolders.length > 1
+        ? `${selectedFolders.length} folders mixed`
+        : selectedFolders.length === 1
+          ? `Folder: ${selectedFolders[0]}`
+          : selectedFolder !== "__all__"
+            ? `Folder: ${selectedFolder}`
+            : `All topics (${totalCount})`;
 
   return (
     <div ref={containerRef} className="relative flex flex-col gap-1.5">
@@ -1360,7 +1666,7 @@ function TopicFolderDropdown({
               visible.map((option) => {
                 const isSelected =
                   option.kind === "folder"
-                    ? selectedFolder === option.name && selectedTopic === "__all__"
+                    ? (selectedFolders.includes(option.name) || selectedFolder === option.name) && selectedTopic === "__all__"
                     : selectedTopic === option.name;
                 return (
                   <button
@@ -1369,10 +1675,13 @@ function TopicFolderDropdown({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => {
-                      if (option.kind === "folder") onSelectFolder(option.name);
-                      else onSelectTopic(option.name);
-                      setSearch("");
-                      setOpen(false);
+                      if (option.kind === "folder") {
+                        onToggleFolder(option.name);
+                      } else {
+                        onSelectTopic(option.name);
+                        setSearch("");
+                        setOpen(false);
+                      }
                     }}
                     className={`mt-0.5 flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm ${
                       isSelected
@@ -1382,7 +1691,7 @@ function TopicFolderDropdown({
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       {option.kind === "folder" ? (
-                        <Folder className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                        isSelected ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : <Folder className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
                       ) : null}
                       <span className="truncate">{option.name}</span>
                     </span>

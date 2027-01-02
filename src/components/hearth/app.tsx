@@ -29,6 +29,7 @@ const CommandPalette = lazy(() => import("@/components/hearth/palette").then((m)
 import { Splash } from "@/components/hearth/splash";
 import { Startup } from "@/components/hearth/startup";
 import { FolderAssignModal } from "@/components/hearth/folder-modal";
+import { OnboardingPrompt, TutorialOverlay } from "@/components/hearth/tutorial";
 import { UpdateModal } from "@/components/hearth/update-modal";
 import { Notice } from "@/components/hearth/ui";
 import {
@@ -106,6 +107,19 @@ function Root() {
           onSkip={study.dismissPendingFolder}
         />
       ) : null}
+      {study.entered && study.ready && !study.settings.hasSeenTutorial && !study.activeTutorial && !startupUpdate ? (
+        <OnboardingPrompt
+          onStart={study.startFullTour}
+          onSkip={study.skipOnboardingTour}
+        />
+      ) : null}
+      {study.activeTutorial ? (
+        <TutorialOverlay
+          title={study.activeTutorial.title}
+          steps={study.activeTutorial.steps}
+          onClose={study.closeTutorial}
+        />
+      ) : null}
       {startupUpdate ? (
         <UpdateModal
           update={startupUpdate}
@@ -153,6 +167,7 @@ function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const panelOpen = !autoHide || hovered;
   const isDark = study.settings.darkMode || study.settings.themePreset === "midnight";
+  const isMini = study.settings.miniMode;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {

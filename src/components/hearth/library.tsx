@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Download, FileText, Folder, FolderPlus, Merge, Search, Upload, X } from "lucide-react";
-import { deckJson, downloadText, slug } from "@/lib/study/export-html";
+import { CheckSquare, Download, FileText, Folder, FolderPlus, Merge, Palette, Pencil, Printer, Search, Sparkles, Square, Trash2, Upload, X } from "lucide-react";
+import { cramSheetHtml, deckJson, downloadText, slug } from "@/lib/study/export-html";
 import { parseImport } from "@/lib/study/import";
 import { extractFile, extractString } from "@/lib/study/text";
 import { useStudy } from "@/components/hearth/study-context";
+import { TutorialButton } from "@/components/hearth/tutorial";
 import { Button, fieldClass } from "@/components/hearth/ui";
 
 function formatWhen(ts: number): string {
@@ -23,6 +24,16 @@ export function Library() {
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeIds, setMergeIds] = useState<string[]>([]);
   const [mergeTitle, setMergeTitle] = useState("");
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkFolder, setBulkFolder] = useState("");
+  const [dragDeckId, setDragDeckId] = useState<string | null>(null);
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
+  const [editingFolder, setEditingFolder] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [colorDraft, setColorDraft] = useState("#9a4318");
+  const [iconDraft, setIconDraft] = useState("📁");
+  const [backupDismissed, setBackupDismissed] = useState(false);
 
   const { allFolders, folderCounts, unfiledCount } = useMemo(() => {
     const counts = new Map<string, number>();
@@ -120,6 +131,15 @@ export function Library() {
   }
 
   const empty = study.ready && study.decks.length === 0;
+  const readSet = useMemo(
+    () => new Set(study.settings.readSectionIds ?? []),
+    [study.settings.readSectionIds],
+  );
+  const showBackupReminder =
+    !backupDismissed &&
+    study.decks.length > 0 &&
+    (!study.settings.lastBackupAt || Date.now() - study.settings.lastBackupAt > 30 * 86_400_000);
+
   const deckStats = useMemo(() => {
     const latestByDeckId = new Map<string, { score: number; total: number }>();
     let totalQuestions = 0;
@@ -203,6 +223,51 @@ export function Library() {
               {deckStats.latestScore}
             </p>
           </div>
+        </div>
+      ) : null}
+
+      {showBackupReminder ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-sheet px-4 py-3 text-sm">
+          <p className="text-muted">
+            {study.settings.lastBackupAt
+              ? "It's been over 30 days since your last backup."
+              : "Tip: save a quick local backup of your decks & scores."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const payload = JSON.stringify(
+                  { decks: study.decks, attempts: study.attempts, settings: study.settings, exportedAt: Date.now() },
+                  null,
+                  2,
+                );
+                const filename = `hearth-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                void downloadText(filename, payload, "application/json").then((outcome) => {
+                  if (outcome === "saved") {
+                    void study.patchSettings({ lastBackupAt: Date.now() });
+                    study.setNotice(`Saved backup ${filename}.`);
+                  }
+                });
+              }}
+            >
+              <Download className="size-4" aria-hidden="true" />
+              Export backup
+            </Button>
+            <Button variant="quiet" onClick={() => setBackupDismissed(true)}>
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {!empty ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="ghost" onClick={study.launchWeakSpots}>
+            <Sparkles className="size-4" aria-hidden="true" />
+            Drill Weak Spots
+          </Button>
+          <TutorialButton onClick={() => study.openFeatureTutorial("weakSpots", "Weak Spots")} />
         </div>
       ) : null}
 
@@ -292,32 +357,93 @@ export function Library() {
               const count = folderCounts.get(folder) ?? 0;
               const on = activeFolder === folder;
               return (
-                <div key={folder} className="inline-flex items-center">
+                <div
+                  key={folder}
+                  onDragOver={(event) => {
+                    if (!dragDeckId) return;
+                    event.preventDefault();
+                    setDropFolder(folder);
+                  }}
+                  onDragLeave={() => {
+                    if (dropFolder === folder) setDropFolder(null);
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const dropped = dragDeckId;
+                    setDragDeckId(null);
+                    setDropFolder(null);
+                    if (dropped) void study.moveDeckToFolder(dropped, folder);
+                  }}
+                  className="inline-flex items-center"
+                >
                   <button
                     type="button"
                     onClick={() => setSelectedFolder(folder)}
                     aria-pressed={on}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm ${
-                      on
-                        ? "border-accent bg-accent text-accent-ink"
-                        : "border-line bg-sheet text-ink hover:border-accent"
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm transition ${
+                      dropFolder === folder
+                        ? "scale-105 border-accent bg-accent text-accent-ink ring-2 ring-accent/40"
+                        : on
+                          ? "border-accent bg-accent text-accent-ink"
+                          : "border-line bg-sheet text-ink hover:border-accent"
                     }`}
                   >
-                    <Folder className="size-3.5" aria-hidden="true" />
+                    {study.settings.folderMeta?.[folder]?.icon ? (
+                      <span aria-hidden="true">{study.settings.folderMeta[folder]!.icon}</span>
+                    ) : study.settings.folderMeta?.[folder]?.color ? (
+                      <span
+                        className="size-2.5 rounded-full"
+                        style={{ backgroundColor: study.settings.folderMeta[folder]!.color }}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Folder className="size-3.5" aria-hidden="true" />
+                    )}
                     <span>
                       {folder} ({count})
                     </span>
                   </button>
                   {on ? (
-                    <button
-                      type="button"
-                      onClick={() => void removeFolder(folder)}
-                      title={`Remove folder "${folder}" (keeps decks)`}
-                      aria-label={`Remove folder ${folder}`}
-                      className="ml-1 inline-flex size-8 items-center justify-center rounded-full border border-line bg-sheet text-muted hover:text-bad"
-                    >
-                      <X className="size-3.5" aria-hidden="true" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFolder(editingFolder === folder ? null : folder);
+                          setRenameDraft(folder);
+                          setColorDraft(study.settings.folderMeta?.[folder]?.color ?? "#9a4318");
+                          setIconDraft(study.settings.folderMeta?.[folder]?.icon ?? "");
+                        }}
+                        title={`Customize folder "${folder}"`}
+                        aria-label={`Customize folder ${folder}`}
+                        className="ml-1 inline-flex size-8 items-center justify-center rounded-full border border-line bg-sheet text-muted hover:text-ink"
+                      >
+                        <Palette className="size-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const folderDecks = study.decks.filter((d) => d.folder === folder);
+                          const filename = `${slug(folder)}-cram-sheet.html`;
+                          void downloadText(filename, cramSheetHtml(folder, folderDecks), "text/html").then((o) => {
+                            if (o === "saved") study.setNotice(`Saved ${filename}.`);
+                          });
+                        }}
+                        title={`Export printable Cram Sheet for "${folder}"`}
+                        aria-label={`Export Cram Sheet for ${folder}`}
+                        className="ml-1 inline-flex size-8 items-center justify-center rounded-full border border-line bg-sheet text-muted hover:text-ink"
+                      >
+                        <Printer className="size-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void removeFolder(folder)}
+                        title={`Remove folder "${folder}" (keeps decks)`}
+                        aria-label={`Remove folder ${folder}`}
+                        className="ml-1 inline-flex size-8 items-center justify-center rounded-full border border-line bg-sheet text-muted hover:text-bad"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </>
                   ) : null}
                 </div>
               );
@@ -408,20 +534,133 @@ export function Library() {
                 <option value="questions">Sort: Most questions</option>
               </select>
               {study.decks.length >= 2 ? (
-                <Button
-                  variant={mergeOpen ? "primary" : "ghost"}
-                  onClick={() => {
-                    setMergeOpen((open) => !open);
-                    setMergeIds([]);
-                    setMergeTitle("");
-                  }}
-                >
-                  <Merge className="size-4" aria-hidden="true" />
-                  Merge decks
-                </Button>
+                <>
+                  <Button
+                    variant={selectMode ? "primary" : "ghost"}
+                    onClick={() => {
+                      setSelectMode((s) => !s);
+                      setSelectedIds([]);
+                    }}
+                  >
+                    {selectMode ? <CheckSquare className="size-4" aria-hidden="true" /> : <Square className="size-4" aria-hidden="true" />}
+                    {selectMode ? "Done selecting" : "Select"}
+                  </Button>
+                  <TutorialButton onClick={() => study.openFeatureTutorial("bulkManage", "Bulk Move & Delete")} />
+                  <Button
+                    variant={mergeOpen ? "primary" : "ghost"}
+                    onClick={() => {
+                      setMergeOpen((open) => !open);
+                      setMergeIds([]);
+                      setMergeTitle("");
+                    }}
+                  >
+                    <Merge className="size-4" aria-hidden="true" />
+                    Merge decks
+                  </Button>
+                </>
               ) : null}
             </div>
           ) : null}
+          {editingFolder ? (
+            <form
+              className="flex flex-wrap items-end gap-3 rounded-2xl border border-accent bg-sheet p-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const target = editingFolder;
+                void study.updateFolderMeta(target, { color: colorDraft, icon: iconDraft.trim().slice(0, 4) || undefined });
+                if (renameDraft.trim() && renameDraft.trim() !== target) {
+                  void study.renameFolder(target, renameDraft.trim());
+                  setSelectedFolder(renameDraft.trim());
+                }
+                setEditingFolder(null);
+              }}
+            >
+              <label className="flex min-w-[160px] flex-1 flex-col gap-1 text-xs font-medium text-muted">
+                Rename folder
+                <input
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  maxLength={40}
+                  className={fieldClass}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+                Color
+                <input
+                  type="color"
+                  value={colorDraft}
+                  onChange={(e) => setColorDraft(e.target.value)}
+                  className="h-11 w-14 cursor-pointer rounded-xl border border-line bg-paper p-1"
+                />
+              </label>
+              <label className="flex w-24 flex-col gap-1 text-xs font-medium text-muted">
+                Icon/Emoji
+                <input
+                  value={iconDraft}
+                  onChange={(e) => setIconDraft(e.target.value)}
+                  maxLength={4}
+                  placeholder="📚"
+                  className={fieldClass}
+                />
+              </label>
+              <div className="flex gap-2">
+                <Button type="submit">
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                  Save folder
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setEditingFolder(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : null}
+
+          {selectMode && selectedIds.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent bg-sheet px-4 py-3">
+              <p className="text-sm font-medium text-ink">
+                {selectedIds.length} deck{selectedIds.length === 1 ? "" : "s"} selected
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={bulkFolder}
+                  onChange={(e) => setBulkFolder(e.target.value)}
+                  aria-label="Move selected decks to folder"
+                  className="min-h-9 rounded-xl border border-line bg-paper px-2.5 text-sm text-ink"
+                >
+                  <option value="">Unfiled</option>
+                  {allFolders.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    void study.bulkMoveDecks(selectedIds, bulkFolder).then(() => {
+                      setSelectedIds([]);
+                      setSelectMode(false);
+                    });
+                  }}
+                >
+                  Move
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    void study.bulkDeleteDecks(selectedIds).then(() => {
+                      setSelectedIds([]);
+                      setSelectMode(false);
+                    });
+                  }}
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                  Delete
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           {mergeOpen ? (
             <form
               className="flex flex-col gap-3 rounded-2xl border border-accent bg-sheet p-4"
@@ -503,12 +742,43 @@ export function Library() {
             return (
               <li
                 key={deck.id}
-                className="flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-5"
+                draggable={!selectMode}
+                onDragStart={() => setDragDeckId(deck.id)}
+                onDragEnd={() => {
+                  setDragDeckId(null);
+                  setDropFolder(null);
+                }}
+                className={`flex flex-col gap-4 rounded-2xl border bg-sheet p-5 transition ${
+                  selectMode && selectedIds.includes(deck.id)
+                    ? "border-accent ring-1 ring-accent/40"
+                    : "border-line"
+                }`}
               >
                 <div className="flex items-start gap-3">
-                  <span className="mt-1 text-accent">
-                    <FileText className="size-5" aria-hidden="true" />
-                  </span>
+                  {selectMode ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedIds((curr) =>
+                          curr.includes(deck.id)
+                            ? curr.filter((id) => id !== deck.id)
+                            : [...curr, deck.id],
+                        )
+                      }
+                      aria-label={`Select ${deck.title}`}
+                      className="mt-1 text-accent"
+                    >
+                      {selectedIds.includes(deck.id) ? (
+                        <CheckSquare className="size-5" aria-hidden="true" />
+                      ) : (
+                        <Square className="size-5 text-muted" aria-hidden="true" />
+                      )}
+                    </button>
+                  ) : (
+                    <span className="mt-1 text-accent">
+                      <FileText className="size-5" aria-hidden="true" />
+                    </span>
+                  )}
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm text-muted">{deck.subject}</p>
@@ -529,6 +799,21 @@ export function Library() {
                         Your last score: {last.score}/{last.total}
                       </p>
                     ) : null}
+                    {deck.sections.length > 0 ? (() => {
+                      const readCnt = deck.sections.filter((s) => readSet.has(s.id)).length;
+                      const pct = Math.round((readCnt / deck.sections.length) * 100);
+                      return (
+                        <div className="mt-2 flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-paper">
+                            <div
+                              className="h-full rounded-full bg-accent transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] tabular-nums text-muted">{pct}% read</span>
+                        </div>
+                      );
+                    })() : null}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">

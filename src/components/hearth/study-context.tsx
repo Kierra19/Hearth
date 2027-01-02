@@ -22,15 +22,24 @@ import {
 import { parseImport } from "@/lib/study/import";
 import { sampleDeck, SAMPLE_ID } from "@/lib/study/sample";
 import { clip } from "@/lib/study/shape";
+import { applyAmbient, stopAmbient } from "@/lib/study/ambient";
 import { applyTheme } from "@/lib/study/themes";
-import type { Attempt, Deck, Profile, Question, Section, Settings, View } from "@/lib/study/types";
+import { FEATURE_TUTORIALS, FULL_TOUR_STEPS, type TutorialStep } from "@/components/hearth/tutorial";
+import type { Attempt, Deck, FolderMeta, Profile, Question, ReaderHighlight, Section, Settings, View } from "@/lib/study/types";
 import { defaultSettings, MAX_QUESTIONS, MAX_SECTIONS } from "@/lib/study/types";
 
 export type QuizPreset = {
   deckId?: string;
   topic?: string;
+  folders?: string[];
+  topics?: string[];
   mode?: "set" | "missed" | "flagged";
   format?: "quiz" | "flashcards";
+};
+
+export type ActiveTutorial = {
+  title?: string;
+  steps: TutorialStep[];
 };
 
 type UndoDeleteState = {
@@ -85,6 +94,19 @@ type StudyApi = {
   launchQuiz: (preset: QuizPreset) => void;
   clearQuizPreset: () => void;
   moveDeckToFolder: (id: string, folder: string) => Promise<void>;
+  renameFolder: (oldName: string, newName: string) => Promise<void>;
+  updateFolderMeta: (folderName: string, meta: FolderMeta) => Promise<void>;
+  bulkMoveDecks: (ids: string[], folder: string) => Promise<void>;
+  bulkDeleteDecks: (ids: string[]) => Promise<void>;
+  setQuestionNote: (questionId: string, note: string) => Promise<void>;
+  addReaderHighlight: (deckId: string, highlight: ReaderHighlight) => Promise<void>;
+  removeReaderHighlight: (deckId: string, highlightId: string) => Promise<void>;
+  launchWeakSpots: () => void;
+  activeTutorial: ActiveTutorial | null;
+  openFeatureTutorial: (key: string, title?: string) => void;
+  startFullTour: () => void;
+  skipOnboardingTour: () => void;
+  closeTutorial: () => void;
   recordAttempt: (attempt: Attempt) => Promise<void>;
   pruneOldAttempts: (days: number) => Promise<number>;
   patchSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -128,6 +150,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const [quizPreset, setQuizPreset] = useState<QuizPreset | null>(null);
   const [readerShowFolders, setReaderShowFolders] = useState(true);
   const [pendingFolderDeckId, setPendingFolderDeckId] = useState<string | null>(null);
+  const [activeTutorial, setActiveTutorial] = useState<ActiveTutorial | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -209,6 +232,17 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     settings.reduceMotion,
     settings.highContrast,
   ]);
+
+  useEffect(() => {
+    void applyAmbient(settings.ambientKind, settings.ambientVolume, settings.ambientTrackId);
+    return () => {
+      if (settings.ambientKind === "off") stopAmbient();
+    };
+  }, [settings.ambientKind, settings.ambientVolume, settings.ambientTrackId]);
+
+  useEffect(() => {
+    return () => stopAmbient();
+  }, []);
 
   const enterAs = useCallback(
     (profileId: string) => {
@@ -595,6 +629,144 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     [decks],
   );
 
+
+  const renameFolder = useCallback(
+    async (oldName: string, rawNew: string) => {
+      const nextName = rawNew.trim().slice(0, 40);
+      if (!nextName || nextName === oldName) return;
+      const updatedDecks = decks.map((deck) =>
+        deck.folder === oldName ? { ...deck, folder: nextName, updatedAt: Date.now() } : deck,
+      );
+      for (const d of updatedDecks) {
+        if (d.folder === nextName && decks.find((x) => x.id === d.id)?.folder === oldName) {
+          await saveDeck(d);
+        }
+      }
+      setDecks(updatedDecks);
+      const nextFolders = [...new Set(settings.folders.map((f) => (f === oldName ? nextName : f)))];
+      if (!nextFolders.includes(nextName)) nextFolders.push(nextName);
+      const nextMeta = { ...settings.folderMeta };
+      if (nextMeta[oldName]) {
+        nextMeta[nextName] = nextMeta[oldName];
+        delete nextMeta[oldName];
+      }
+      await patchSettings({ folders: nextFolders, folderMeta: nextMeta });
+      setNotice(`Renamed folder "${oldName}" to "${nextName}".`);
+    },
+    [decks, settings.folders, settings.folderMeta, patchSettings],
+  );
+
+  const updateFolderMeta = useCallback(
+    async (folderName: string, meta: FolderMeta) => {
+      const nextMeta = {
+        ...settings.folderMeta,
+        [folderName]: {
+          ...settings.folderMeta[folderName],
+          ...meta,
+        },
+      };
+      await patchSettings({ folderMeta: nextMeta });
+    },
+    [settings.folderMeta, patchSettings],
+  );
+
+  const bulkMoveDecks = useCallback(
+    async (ids: string[], rawFolder: string) => {
+      const idSet = new Set(ids);
+      const folder = rawFolder.trim().slice(0, 40);
+      const nextDecks: Deck[] = [];
+      for (const deck of decks) {
+        if (idSet.has(deck.id)) {
+          const updated: Deck = { ...deck, folder: folder || undefined, updatedAt: Date.now() };
+          await saveDeck(updated);
+          nextDecks.push(updated);
+        } else {
+          nextDecks.push(deck);
+        }
+      }
+      setDecks(nextDecks);
+      if (folder && !settings.folders.includes(folder)) {
+        await patchSettings({ folders: [...settings.folders, folder] });
+      }
+      setNotice(
+        folder
+          ? `Moved ${ids.length} deck${ids.length === 1 ? "" : "s"} to "${folder}".`
+          : `Unfiled ${ids.length} deck${ids.length === 1 ? "" : "s"}.`,
+      );
+    },
+    [decks, settings.folders, patchSettings],
+  );
+
+  const bulkDeleteDecks = useCallback(
+    async (ids: string[]) => {
+      const idSet = new Set(ids);
+      for (const id of ids) {
+        await removeDeck(id).catch(() => {});
+      }
+      setDecks((current) => current.filter((deck) => !idSet.has(deck.id)));
+      setActiveId((current) => (current && idSet.has(current) ? null : current));
+      setNotice(`Deleted ${ids.length} deck${ids.length === 1 ? "" : "s"}.`);
+    },
+    [],
+  );
+
+  const setQuestionNote = useCallback(
+    async (questionId: string, rawNote: string) => {
+      const note = rawNote.trim().slice(0, 280);
+      const nextNotes = { ...settings.questionNotes };
+      if (note) nextNotes[questionId] = note;
+      else delete nextNotes[questionId];
+      await patchSettings({ questionNotes: nextNotes });
+    },
+    [settings.questionNotes, patchSettings],
+  );
+
+  const addReaderHighlight = useCallback(
+    async (deckId: string, highlight: ReaderHighlight) => {
+      const currentList = settings.readerHighlights[deckId] ?? [];
+      const nextMap = {
+        ...settings.readerHighlights,
+        [deckId]: [highlight, ...currentList].slice(0, 60),
+      };
+      await patchSettings({ readerHighlights: nextMap });
+    },
+    [settings.readerHighlights, patchSettings],
+  );
+
+  const removeReaderHighlight = useCallback(
+    async (deckId: string, highlightId: string) => {
+      const currentList = settings.readerHighlights[deckId] ?? [];
+      const filtered = currentList.filter((h) => h.id !== highlightId);
+      const nextMap = { ...settings.readerHighlights };
+      if (filtered.length > 0) nextMap[deckId] = filtered;
+      else delete nextMap[deckId];
+      await patchSettings({ readerHighlights: nextMap });
+    },
+    [settings.readerHighlights, patchSettings],
+  );
+
+  const openFeatureTutorial = useCallback((key: string, title?: string) => {
+    const steps = FEATURE_TUTORIALS[key];
+    if (!steps || steps.length === 0) return;
+    setActiveTutorial({ title, steps });
+  }, []);
+
+  const startFullTour = useCallback(() => {
+    setActiveTutorial({ title: "Quick Tour", steps: FULL_TOUR_STEPS });
+  }, []);
+
+  const skipOnboardingTour = useCallback(() => {
+    setActiveTutorial(null);
+    void patchSettings({ hasSeenTutorial: true });
+  }, [patchSettings]);
+
+  const closeTutorial = useCallback(() => {
+    setActiveTutorial(null);
+    if (!settings.hasSeenTutorial) {
+      void patchSettings({ hasSeenTutorial: true });
+    }
+  }, [settings.hasSeenTutorial, patchSettings]);
+
   const launchQuiz = useCallback((preset: QuizPreset) => {
     if (preset.deckId && preset.deckId !== "all") {
       setActiveId(preset.deckId);
@@ -602,6 +774,39 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setQuizPreset(preset);
     setViewState("quiz");
   }, []);
+
+
+  const launchWeakSpots = useCallback(() => {
+    const qTopic = new Map<string, string>();
+    for (const deck of decks) {
+      for (const q of deck.questions) qTopic.set(q.id, q.topic);
+    }
+    const stats = new Map<string, { right: number; total: number }>();
+    for (const attempt of attempts) {
+      if (attempt.seat !== seatName) continue;
+      for (const ans of attempt.answers) {
+        const topic = qTopic.get(ans.questionId);
+        if (!topic) continue;
+        const curr = stats.get(topic) ?? { right: 0, total: 0 };
+        curr.total += 1;
+        if (ans.correct) curr.right += 1;
+        stats.set(topic, curr);
+      }
+    }
+    const weak = [...stats.entries()]
+      .filter(([, s]) => s.total >= 2 && s.right / s.total < 0.8)
+      .sort((a, b) => a[1].right / a[1].total - b[1].right / b[1].total)
+      .slice(0, 5)
+      .map(([topic]) => topic);
+    if (weak.length === 0) {
+      setNotice("No slipping topics found yet — take a round first or try Missed mode.");
+      setQuizPreset({ deckId: "all", mode: "missed" });
+    } else {
+      setNotice(`Targeting ${weak.length} weak topic${weak.length === 1 ? "" : "s"}: ${weak.join(", ")}.`);
+      setQuizPreset({ deckId: "all", topics: weak, mode: "set" });
+    }
+    setViewState("quiz");
+  }, [decks, attempts, seatName]);
 
   const clearQuizPreset = useCallback(() => {
     setQuizPreset(null);
@@ -725,6 +930,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       launchQuiz,
       clearQuizPreset,
       moveDeckToFolder,
+      renameFolder,
+      updateFolderMeta,
+      bulkMoveDecks,
+      bulkDeleteDecks,
+      setQuestionNote,
+      addReaderHighlight,
+      removeReaderHighlight,
+      launchWeakSpots,
+      activeTutorial,
+      openFeatureTutorial,
+      startFullTour,
+      skipOnboardingTour,
+      closeTutorial,
       recordAttempt,
       pruneOldAttempts,
       patchSettings,
@@ -772,6 +990,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       launchQuiz,
       clearQuizPreset,
       moveDeckToFolder,
+      renameFolder,
+      updateFolderMeta,
+      bulkMoveDecks,
+      bulkDeleteDecks,
+      setQuestionNote,
+      addReaderHighlight,
+      removeReaderHighlight,
+      launchWeakSpots,
+      activeTutorial,
+      openFeatureTutorial,
+      startFullTour,
+      skipOnboardingTour,
+      closeTutorial,
       recordAttempt,
       pruneOldAttempts,
       patchSettings,

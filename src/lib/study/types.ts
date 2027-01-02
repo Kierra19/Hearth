@@ -1,5 +1,6 @@
 import type { KeybindMap } from "@/lib/study/keys";
 import { DEFAULT_KEYBINDS } from "@/lib/study/keys";
+import type { AmbientKind } from "@/lib/study/ambient";
 import type { CustomSounds, SoundPackId } from "@/lib/study/sound";
 
 export type QuestionType = "mcq" | "tf" | "short";
@@ -49,6 +50,20 @@ export type AnswerRecord = {
   questionId: string;
   given: string;
   correct: boolean;
+  confidence?: "sure" | "guessed";
+};
+
+export type FolderMeta = {
+  color?: string;
+  icon?: string;
+};
+
+export type ReaderHighlight = {
+  id: string;
+  text: string;
+  color: "amber" | "sage" | "rose";
+  note?: string;
+  createdAt: number;
 };
 
 export type Attempt = {
@@ -126,6 +141,22 @@ export type Settings = {
   readerWidth: "focused" | "wide";
   customGreeting: string;
   customColors: ThemeColors;
+  // v1.1.1 additions
+  folderMeta: Record<string, FolderMeta>;
+  questionNotes: Record<string, string>;
+  readerHighlights: Record<string, ReaderHighlight[]>;
+  lastBackupAt?: number;
+  hasSeenTutorial: boolean;
+  confidenceRating: boolean;
+  strikeThroughChoices: boolean;
+  typoTolerantId: boolean;
+  readerHotkeys: boolean;
+  showHintsInQuiz: boolean;
+  comboEffects: boolean;
+  ambientKind: AmbientKind;
+  ambientVolume: number;
+  ambientTrackId?: string;
+  miniMode: boolean;
 };
 
 export const defaultThemeColors: ThemeColors = {
@@ -173,6 +204,21 @@ export const defaultSettings: Settings = {
   readerWidth: "wide",
   customGreeting: "",
   customColors: { ...defaultThemeColors },
+  folderMeta: {},
+  questionNotes: {},
+  readerHighlights: {},
+  lastBackupAt: undefined,
+  hasSeenTutorial: false,
+  confidenceRating: false,
+  strikeThroughChoices: false,
+  typoTolerantId: false,
+  readerHotkeys: false,
+  showHintsInQuiz: true,
+  comboEffects: true,
+  ambientKind: "off",
+  ambientVolume: 35,
+  ambientTrackId: undefined,
+  miniMode: false,
 };
 
 export type View = "library" | "read" | "quiz" | "scores" | "settings";

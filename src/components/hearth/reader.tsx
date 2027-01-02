@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
   CheckCircle2,
   Circle,
   Download,
+  Highlighter,
+  MessageSquarePlus,
+  Printer,
   FileText,
   Folder,
   Layers,
@@ -15,10 +18,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { deckJson, downloadText, reviewerHtml, slug } from "@/lib/study/export-html";
+import { cramSheetHtml, deckJson, downloadText, reviewerHtml, slug } from "@/lib/study/export-html";
 import type { Question, QuestionType } from "@/lib/study/types";
 import { MAX_QUESTIONS } from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
+import { TutorialButton } from "@/components/hearth/tutorial";
 import { Button, fieldClass } from "@/components/hearth/ui";
 
 function makeQuestionId(): string {
@@ -72,6 +76,13 @@ export function Reader() {
   const [addingQuestion, setAddingQuestion] = useState<QuestionDraft | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const [hlOpen, setHlOpen] = useState(false);
+  const [hlText, setHlText] = useState("");
+  const [hlNote, setHlNote] = useState("");
+  const [hlColor, setHlColor] = useState<"amber" | "sage" | "rose">("amber");
+  const [noteEditId, setNoteEditId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setQuery("");
@@ -142,6 +153,41 @@ export function Reader() {
     }
     return () => observer.disconnect();
   }, [deck?.id, deck?.sections.length]);
+
+
+  useEffect(() => {
+    if (!study.settings.readerHotkeys || study.readerShowFolders || !deck) return;
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
+      if (event.key === "/") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+      if (deck.sections.length === 0) return;
+      const key = event.key.toLowerCase();
+      if (key === "j" || key === "k") {
+        event.preventDefault();
+        const currentIdx = Math.max(0, deck.sections.findIndex((s) => s.id === activeSectionId));
+        const nextIdx =
+          key === "j"
+            ? Math.min(deck.sections.length - 1, currentIdx + 1)
+            : Math.max(0, currentIdx - 1);
+        const nextSec = deck.sections[nextIdx];
+        if (nextSec) {
+          setActiveSectionId(nextSec.id);
+          document.getElementById(`sec-${nextSec.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      } else if (key === "m") {
+        event.preventDefault();
+        const id = activeSectionId || deck.sections[0]?.id;
+        if (id) study.toggleSectionRead(id);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [study.settings.readerHotkeys, study.readerShowFolders, deck, activeSectionId, study.toggleSectionRead]);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -257,13 +303,35 @@ export function Reader() {
                 className="flex h-full w-full flex-col items-start gap-4 rounded-2xl border border-line bg-sheet p-5 text-left transition-colors hover:border-accent"
               >
                 <span className="flex size-11 items-center justify-center rounded-xl bg-paper text-accent">
-                  <Folder className="size-5" aria-hidden="true" />
+                  {study.settings.folderMeta?.[folder.name]?.icon ? (
+                    <span className="text-xl" aria-hidden="true">{study.settings.folderMeta[folder.name]!.icon}</span>
+                  ) : (
+                    <Folder
+                      className="size-5"
+                      style={study.settings.folderMeta?.[folder.name]?.color ? { color: study.settings.folderMeta[folder.name]!.color } : undefined}
+                      aria-hidden="true"
+                    />
+                  )}
                 </span>
-                <div className="min-w-0">
+                <div className="w-full min-w-0">
                   <h2 className="truncate font-serif text-2xl text-ink">{folder.name}</h2>
                   <p className="mt-1 text-sm tabular-nums text-muted">
                     {folder.deckCount} topic{folder.deckCount === 1 ? "" : "s"} · {folder.questionCount} question{folder.questionCount === 1 ? "" : "s"}
                   </p>
+                  {(() => {
+                    const totalSecs = folder.decks.reduce((s, d) => s + d.sections.length, 0);
+                    if (totalSecs === 0) return null;
+                    const readSecs = folder.decks.reduce((s, d) => s + d.sections.filter((sec) => readSet.has(sec.id)).length, 0);
+                    const pct = Math.round((readSecs / totalSecs) * 100);
+                    return (
+                      <div className="mt-3 flex items-center gap-2">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-paper">
+                          <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="text-[11px] tabular-nums text-muted">{pct}%</span>
+                      </div>
+                    );
+                  })()}
                 </div>
               </button>
             </li>
@@ -519,6 +587,33 @@ export function Reader() {
               <Download className="size-4" aria-hidden="true" />
               Download HTML reviewer
             </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const filename = `${slug(deck.title)}-cram-sheet.html`;
+                void downloadText(filename, cramSheetHtml(deck.title, [deck]), "text/html")
+                  .then((outcome) => {
+                    if (outcome === "saved") study.setNotice(`Saved ${filename}.`);
+                  })
+                  .catch(() => study.setNotice("Could not save cram sheet."));
+              }}
+            >
+              <Printer className="size-4" aria-hidden="true" />
+              Cram sheet
+            </Button>
+            <TutorialButton onClick={() => study.openFeatureTutorial("cramSheet", "Printable Cram Sheet")} />
+            <Button
+              variant={hlOpen ? "primary" : "ghost"}
+              onClick={() => {
+                const sel = typeof window !== "undefined" ? window.getSelection()?.toString().trim() ?? "" : "";
+                if (sel) setHlText(sel.slice(0, 280));
+                setHlOpen((open) => !open);
+              }}
+            >
+              <Highlighter className="size-4" aria-hidden="true" />
+              Highlights ({(study.settings.readerHighlights?.[deck.id] ?? []).length})
+            </Button>
+            <TutorialButton onClick={() => study.openFeatureTutorial("highlights", "Highlights & Margin Notes")} />
           </div>
           <div className="relative pt-1">
             <Search
@@ -526,6 +621,7 @@ export function Reader() {
               aria-hidden="true"
             />
             <input
+              ref={searchInputRef}
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -552,6 +648,102 @@ export function Reader() {
             </p>
           ) : null}
         </header>
+
+        {hlOpen ? (
+          <section className="flex flex-col gap-3 rounded-2xl border border-accent bg-sheet p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-ink">Highlights & margin notes</p>
+              <button
+                type="button"
+                onClick={() => setHlOpen(false)}
+                aria-label="Close highlights"
+                className="text-muted hover:text-ink"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const clean = hlText.trim();
+                if (!clean) return;
+                void study.addReaderHighlight(deck.id, {
+                  id: `hl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                  text: clean.slice(0, 280),
+                  color: hlColor,
+                  note: hlNote.trim().slice(0, 220) || undefined,
+                  createdAt: Date.now(),
+                });
+                setHlText("");
+                setHlNote("");
+                study.setNotice("Saved highlight & note.");
+              }}
+            >
+              <textarea
+                rows={2}
+                value={hlText}
+                onChange={(e) => setHlText(e.target.value)}
+                placeholder="Paste or select text from your notes to highlight…"
+                className={fieldClass}
+              />
+              <input
+                value={hlNote}
+                onChange={(e) => setHlNote(e.target.value)}
+                placeholder="Optional margin note / takeaway…"
+                className={fieldClass}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {(["amber", "sage", "rose"] as const).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setHlColor(c)}
+                      aria-pressed={hlColor === c}
+                      className={`size-6 rounded-full border-2 ${
+                        c === "amber" ? "bg-amber-300" : c === "sage" ? "bg-emerald-300" : "bg-rose-300"
+                      } ${hlColor === c ? "border-ink" : "border-transparent"}`}
+                      aria-label={`Highlight color ${c}`}
+                    />
+                  ))}
+                </div>
+                <Button type="submit" disabled={!hlText.trim()}>
+                  Save highlight
+                </Button>
+              </div>
+            </form>
+            {(study.settings.readerHighlights?.[deck.id] ?? []).length > 0 ? (
+              <ul className="flex flex-col gap-2 pt-1">
+                {(study.settings.readerHighlights?.[deck.id] ?? []).map((item) => (
+                  <li
+                    key={item.id}
+                    className={`flex items-start justify-between gap-2 rounded-xl border-l-4 bg-paper px-3 py-2 text-sm ${
+                      item.color === "sage"
+                        ? "border-emerald-500"
+                        : item.color === "rose"
+                          ? "border-rose-500"
+                          : "border-amber-500"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-ink">{item.text}</p>
+                      {item.note ? <p className="mt-1 text-xs italic text-muted">Note: {item.note}</p> : null}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void study.removeReaderHighlight(deck.id, item.id)}
+                      aria-label="Remove highlight"
+                      className="shrink-0 text-muted hover:text-bad"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
 
         <div className="flex flex-col gap-6">
           {visibleSections.length === 0 && normalizedQuery ? (
@@ -712,6 +904,21 @@ export function Reader() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => {
+                            if (noteEditId === question.id) {
+                              setNoteEditId(null);
+                            } else {
+                              setNoteEditId(question.id);
+                              setNoteDraft(study.settings.questionNotes?.[question.id] ?? "");
+                            }
+                          }}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-paper px-3 text-xs text-ink hover:border-accent"
+                        >
+                          <MessageSquarePlus className="size-3" aria-hidden="true" />
+                          {study.settings.questionNotes?.[question.id] ? "Edit hint" : "+ Note"}
+                        </button>
+                                                <button
+                          type="button"
                           onClick={() => void removeQuestion(question.id)}
                           className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-paper px-3 text-xs text-muted hover:border-bad hover:text-bad"
                         >
@@ -719,6 +926,30 @@ export function Reader() {
                           Delete
                         </button>
                       </div>
+                      {noteEditId === question.id ? (
+                        <form
+                          className="flex flex-wrap items-center gap-2 pt-1"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void study.setQuestionNote(question.id, noteDraft);
+                            setNoteEditId(null);
+                            study.setNotice("Saved personal note.");
+                          }}
+                        >
+                          <input
+                            value={noteDraft}
+                            onChange={(e) => setNoteDraft(e.target.value)}
+                            maxLength={280}
+                            placeholder="Short memory hook or hint…"
+                            className={`${fieldClass} min-w-[180px] flex-1`}
+                          />
+                          <Button type="submit">Save</Button>
+                        </form>
+                      ) : study.settings.questionNotes?.[question.id] ? (
+                        <p className="rounded-lg bg-paper px-2.5 py-1.5 text-xs italic text-muted">
+                          Personal hint: {study.settings.questionNotes[question.id]}
+                        </p>
+                      ) : null}
                     </div>
                   </details>
                 );

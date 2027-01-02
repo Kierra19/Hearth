@@ -909,10 +909,74 @@ export function SettingsView() {
               </select>
             </label>
           </div>
+
+          <div className="flex flex-col gap-2.5 pt-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted">Optional Study Tools (v1.1.1)</p>
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <SwitchRow
+                  title="Confidence rating (Sure / Guessed)"
+                  description="Shows optional Sure / Guessed pills on quizzes to spot lucky guesses."
+                  checked={study.settings.confidenceRating}
+                  onToggle={() => void study.patchSettings({ confidenceRating: !study.settings.confidenceRating })}
+                />
+              </div>
+              <TutorialButton onClick={() => study.openFeatureTutorial("confidenceRating", "Confidence Rating")} />
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <SwitchRow
+                  title="Strike-through / eliminate choices"
+                  description="Right-click or tap the X beside MCQ options to cross out distractors."
+                  checked={study.settings.strikeThroughChoices}
+                  onToggle={() => void study.patchSettings({ strikeThroughChoices: !study.settings.strikeThroughChoices })}
+                />
+              </div>
+              <TutorialButton onClick={() => study.openFeatureTutorial("strikeThroughChoices", "Strike-Through Choices")} />
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <SwitchRow
+                  title="Typo-tolerant Identification grading"
+                  description="Accepts minor 1–2 letter typos on longer typed Identification answers."
+                  checked={study.settings.typoTolerantId}
+                  onToggle={() => void study.patchSettings({ typoTolerantId: !study.settings.typoTolerantId })}
+                />
+              </div>
+              <TutorialButton onClick={() => study.openFeatureTutorial("typoTolerantId", "Typo Tolerance")} />
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <SwitchRow
+                  title="Show personal hints in quizzes"
+                  description="Displays a subtle Hint pill on questions where you saved a personal note."
+                  checked={study.settings.showHintsInQuiz}
+                  onToggle={() => void study.patchSettings({ showHintsInQuiz: !study.settings.showHintsInQuiz })}
+                />
+              </div>
+              <TutorialButton onClick={() => study.openFeatureTutorial("showHintsInQuiz", "Personal Hints")} />
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <SwitchRow
+                  title="Combo / Fever effects"
+                  description="Escalating chime pitch and warm border glow at 5, 10, and 15 streaks."
+                  checked={study.settings.comboEffects}
+                  onToggle={() => void study.patchSettings({ comboEffects: !study.settings.comboEffects })}
+                />
+              </div>
+              <TutorialButton onClick={() => study.openFeatureTutorial("comboEffects", "Combo Effects")} />
+            </div>
+          </div>
         </div>
       ) : null}
 
-      {activeCategory === "sound" ? <SoundPanel study={study} /> : null}
+      {activeCategory === "sound" ? (
+        <div className="flex flex-col gap-4">
+          <SoundPanel study={study} />
+          <AmbientAudioPanel study={study} />
+        </div>
+      ) : null}
 
       {activeCategory === "shortcuts" ? <KeybindsPanel study={study} /> : null}
 
@@ -930,6 +994,28 @@ export function SettingsView() {
             checked={study.settings.highContrast}
             onToggle={() => void study.patchSettings({ highContrast: !study.settings.highContrast })}
           />
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <SwitchRow
+                title="Keyboard navigation inside Reader"
+                description="Enables J / K (jump sections), M (mark done), and / (search) in Reading view."
+                checked={study.settings.readerHotkeys}
+                onToggle={() => void study.patchSettings({ readerHotkeys: !study.settings.readerHotkeys })}
+              />
+            </div>
+            <TutorialButton onClick={() => study.openFeatureTutorial("readerHotkeys", "Reader Hotkeys")} />
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <SwitchRow
+                title="Compact mini-window layout"
+                description="Tightens padding so Hearth sits cleanly beside your PDF notes or browser."
+                checked={study.settings.miniMode}
+                onToggle={() => void study.patchSettings({ miniMode: !study.settings.miniMode })}
+              />
+            </div>
+            <TutorialButton onClick={() => study.openFeatureTutorial("miniMode", "Mini-Window Mode")} />
+          </div>
           <label className="flex flex-col gap-1.5 rounded-2xl border border-line bg-sheet p-4 text-xs font-medium text-muted">
             Reader width
             <select
@@ -945,6 +1031,15 @@ export function SettingsView() {
               <option value="focused">Focused (narrower book-like column)</option>
             </select>
           </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-sheet p-4">
+            <div>
+              <p className="text-sm font-medium text-ink">Guided walkthrough</p>
+              <p className="text-xs text-muted">Replay the interactive onboarding tour anytime.</p>
+            </div>
+            <Button variant="ghost" onClick={study.startFullTour}>
+              Replay quick tour
+            </Button>
+          </div>
         </div>
       ) : null}
 
@@ -1652,6 +1747,163 @@ function TemplateConfigurator({ onNotice }: { onNotice: (msg: string) => void })
           Download instructions
         </Button>
       </div>
+    </div>
+  );
+}
+
+function AmbientAudioPanel({ study }: { study: ReturnType<typeof useStudy> }) {
+  const [ambientClips, setAmbientClips] = useState<StoredAudioMeta[]>([]);
+  const [sfxClips, setSfxClips] = useState<StoredAudioMeta[]>([]);
+  const [busyMsg, setBusyMsg] = useState<string | null>(null);
+
+  async function refresh() {
+    const [amb, sfx] = await Promise.all([listAudioClips("ambient"), listAudioClips("sfx")]);
+    setAmbientClips(amb);
+    setSfxClips(sfx);
+  }
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  const ambUsed = ambientClips.reduce((sum, c) => sum + c.size, 0);
+  const sfxUsed = sfxClips.reduce((sum, c) => sum + c.size, 0);
+  const limitLabel = `${Math.round(AUDIO_POOL_LIMIT_BYTES / (1024 * 1024))} MB`;
+
+  async function handleUpload(pool: "ambient" | "sfx", file: File) {
+    setBusyMsg(`Saving ${file.name}…`);
+    const res = await saveAudioClip(pool, file);
+    setBusyMsg(null);
+    if (!res.ok) {
+      study.setNotice(res.error);
+      return;
+    }
+    await refresh();
+    if (pool === "ambient") {
+      void study.patchSettings({ ambientKind: "custom", ambientTrackId: res.meta.id });
+    }
+    study.setNotice(`Added "${res.meta.name}" to your ${pool === "ambient" ? "ambient" : "SFX"} pool.`);
+  }
+
+  return (
+    <div className="flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-medium text-ink">Ambient Focus Audio</h3>
+          <p className="text-xs text-muted">
+            Zero-byte built-in Web Audio atmospheres plus IndexedDB custom audio pools (outside localStorage).
+          </p>
+        </div>
+        <TutorialButton onClick={() => study.openFeatureTutorial("ambientAudio", "Ambient Audio")} />
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+          Soundscape
+          <select
+            value={study.settings.ambientKind}
+            onChange={(event) => {
+              const kind = event.target.value as AmbientKind;
+              void study.patchSettings({ ambientKind: kind });
+            }}
+            className={fieldClass}
+          >
+            {AMBIENT_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label} — {opt.hint}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+          Ambient volume ({study.settings.ambientVolume}%)
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={study.settings.ambientVolume}
+            onChange={(event) => void study.patchSettings({ ambientVolume: Number(event.target.value) })}
+            className="mt-2 accent-[var(--color-accent)]"
+          />
+        </label>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-2 rounded-xl border border-line bg-paper p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-ink">Ambient pool</span>
+            <span className="tabular-nums text-muted">{formatBytesCompact(ambUsed)} / {limitLabel}</span>
+          </div>
+          <label className="inline-flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-line bg-sheet px-3 py-2 text-xs font-medium text-ink hover:border-accent">
+            Upload ambient audio
+            <input
+              type="file"
+              accept="audio/*,.mp3,.wav,.ogg,.m4a"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void handleUpload("ambient", file);
+              }}
+            />
+          </label>
+          {ambientClips.map((clip) => (
+            <div key={clip.id} className="flex items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => void study.patchSettings({ ambientKind: "custom", ambientTrackId: clip.id })}
+                className={`min-w-0 flex-1 truncate text-left ${study.settings.ambientTrackId === clip.id && study.settings.ambientKind === "custom" ? "font-medium text-accent" : "text-ink"}`}
+              >
+                {clip.name}
+              </button>
+              <span className="tabular-nums text-muted">{formatBytesCompact(clip.size)}</span>
+              <button
+                type="button"
+                onClick={() => void deleteAudioClip(clip.id).then(refresh)}
+                className="text-muted hover:text-bad"
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-xl border border-line bg-paper p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-ink">SFX pool (IndexedDB)</span>
+            <span className="tabular-nums text-muted">{formatBytesCompact(sfxUsed)} / {limitLabel}</span>
+          </div>
+          <label className="inline-flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-line bg-sheet px-3 py-2 text-xs font-medium text-ink hover:border-accent">
+            Upload SFX clip
+            <input
+              type="file"
+              accept="audio/*,.mp3,.wav,.ogg,.m4a"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void handleUpload("sfx", file);
+              }}
+            />
+          </label>
+          {sfxClips.map((clip) => (
+            <div key={clip.id} className="flex items-center justify-between gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate text-ink">{clip.name}</span>
+              <span className="tabular-nums text-muted">{formatBytesCompact(clip.size)}</span>
+              <button
+                type="button"
+                onClick={() => void deleteAudioClip(clip.id).then(refresh)}
+                className="text-muted hover:text-bad"
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {busyMsg ? <p className="text-xs text-accent">{busyMsg}</p> : null}
     </div>
   );
 }

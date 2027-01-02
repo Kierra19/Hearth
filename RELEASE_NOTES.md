@@ -1,16 +1,29 @@
 ### Added
-- Folder-first Reading view: Read now opens on a Folders overview showing your folders and deck counts — pick a folder to browse its topics, then open a topic to read
-- Add-to-Folder popup modal whenever you add, import, create, or merge a deck/topic — quickly assign it to an existing folder or create a new folder inline
-- Searchable Topic & Folder dropdown in Quiz setup replacing horizontal topic chips — type to live-filter folders and topics (up to 5 matches shown, plus an expandable `...` "Show more" row for additional matches)
-- Nested AI Instruction & Template download configurator in Settings with 4 primary choices (Full, MCQ, True / False, Identification) and exact ratio presets so downloaded JSON templates and instructions match your chosen split
-- Repo-level `RELEASE_NOTES.md` wired directly into the GitHub Release workflow so releases automatically display full curated notes without manual pasting
+- First-run interactive Onboarding Tour prompt (*Take the quick tour* / *Skip for now*) with a locked spotlight overlay and **5-click early exit** on the dimmed background
+- Per-feature **`?` tutorial buttons** paired with opt-in Settings toggles (plus **Replay quick tour** inside Settings → Accessibility)
+- **Confidence Rating** toggle (`Sure / Guessed` pills beside Check/Submit + *Lucky guesses* count and **Retry lucky guesses** button on round end)
+- **Strike-Through / Eliminate Choices** toggle (right-click or tap the `X` beside MCQ options to cross out distractors)
+- **Typo-Tolerant Identification Grading** toggle (optional Levenshtein tolerance for 1–2 letter typos on longer typed answers)
+- **Inline Question Note / Personal Hint** (`+ Note` on the Quiz Reveal card & inside Reader's Question bank, plus optional **Show personal hints** toggle in quizzes)
+- **Multi-Folder Quiz Mixing** (checkboxes inside Quiz setup's searchable Topic/Folder dropdown to build cumulative exams across multiple lessons)
+- **Time Attack Mode** in Quiz setup (60-minute overall cap + selectable **10 / 15 / 20 / 30s** per-question shot clock)
+- **Smart "Weak Spots" Quick-Launch** button on the Desk to drill lowest-accuracy topics in one click
+- **Combo / Fever Effects** toggle (escalating synth chime pitch and subtle warm border glow at 5, 10, and 15 correct streaks)
+- **Ambient Focus Audio** (zero-byte built-in Web Audio rain, brown noise, and cozy crackle) plus dedicated **IndexedDB audio pools** (**15 MB ambient** / **15 MB SFX**, completely bypassing Chromium's `localStorage` limit)
+- **Reading Progress %** bars on Folder and Deck cards
+- **Inline Text Highlighter & Quick Margin Notes** in Reader (color-coded `amber / sage / rose` excerpts with optional notes)
+- **Printable "Cheat Sheet" / Cram Sheet Export** (compact 2-column HTML export of `Remember` callouts and key points for any deck or folder)
+- **Folder Rename, Color Tag & Emoji/Icon Picker** inline on active Desk folder pills
+- **Keyboard Navigation inside Reader** toggle (`J / K` jump sections, `M` mark done, `/` focus search)
+- **Drag-and-Drop Decks onto Folder Pills** and **Bulk Move / Bulk Delete** select mode on the Desk
+- **Monthly Auto-Backup Reminder** banner on the Desk with one-click backup export
+- **Compact Mini-Window Mode** toggle for focused side-by-side studying beside PDF notes
+- **Round-End Shareable Summary Card** download (local SVG scorecard with score, accuracy, time, best streak, and lucky guesses)
 
 ### Changed
-- Removed the Due system completely (due queues, due counts, due badges, and "Most due" sort) across Startup, Desk, Reader, Quiz, and Scores for a simpler study & quiz experience
-- Replaced the Quiz "Due" pool with a clean "Missed" pool alongside Whole set and Flagged
-- Bumped Update Log cache limit from 2 MB to 3 MB while continuing to prune the oldest entries only when over the cap
-- Desk summary strip now tracks Decks, Folders, Questions, and Last score
-- Version bumped to v1.1.0
+- Version bumped to v1.1.1
+- All new optional tools live neatly behind Settings toggles so the core UI stays calm and uncluttered
+- Kept total app & audio storage strictly bounded (15 MB ambient + 15 MB SFX IndexedDB pools, well under the 300 MB ceiling)
 
 ### Fixed
-- Fixed `isPlaceholderReleaseNotes()` so standalone GitHub auto-generated `**Full Changelog**: https://...` lines without `### Added` / `### Changed` / `### Fixed` headings are treated as placeholders and auto-heal from built-in notes (fixes cached `v1.0.9` and `v1.0.10` entries)
+- Preserved full `v1.1.0`–`v1.0.0` data compatibility (`DB_VERSION` unchanged, safe defaults for all new Settings fields)
