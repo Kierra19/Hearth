@@ -1343,6 +1343,7 @@ function KeybindsPanel({ study }: { study: ReturnType<typeof useStudy> }) {
 
   useEffect(() => {
     if (!capturing) return;
+    const action = capturing;
     function onKey(event: KeyboardEvent) {
       event.preventDefault();
       event.stopPropagation();
@@ -1355,7 +1356,7 @@ function KeybindsPanel({ study }: { study: ReturnType<typeof useStudy> }) {
       if (!combo) return;
       const conflict = KEYBIND_LABELS.find(
         (item) =>
-          item.action !== capturing &&
+          item.action !== action &&
           study.settings.keybinds[item.action].toLowerCase() === combo.toLowerCase(),
       );
       if (conflict) {
@@ -1364,7 +1365,7 @@ function KeybindsPanel({ study }: { study: ReturnType<typeof useStudy> }) {
         setWarning(null);
       }
       void study.patchSettings({
-        keybinds: { ...study.settings.keybinds, [capturing]: combo },
+        keybinds: { ...study.settings.keybinds, [action]: combo },
       });
       setCapturing(null);
     }
