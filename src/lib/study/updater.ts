@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.1";
+export const APP_VERSION = "1.0.3";
 export const APP_RELEASE_DATE = "2027-01-01";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
@@ -39,6 +39,23 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Offline font pairing selector (System Segoe UI, Editorial, Clean Sans, Classic Serif, Monospace, and optional Rounded)
+- Auto-hiding hover-reveal sidebar on desktop with a quick Pin toggle
+- Android-style categorized Settings hub with live search and clean drill-down screens
+- Dynamic user-created profiles with local avatar photos (no more preset names)
+- Changeable in-app logo in Settings → Appearance & Fonts (sidebar, header, and startup screen)
+- Frameless borderless window with Minimize, Maximize, Fullscreen (F11), and Close controls moved into the sidebar
+- Wider responsive layouts across Desk (stats strip + 3-col grid), Read (sticky Contents rail), Quiz (2-col setup), Scores (dashboard), and Settings (2-col hub)
+
+### Changed
+- Default colorway switched to crisp Black & White (Monochrome); all previous presets remain in Appearance
+- Default font switched to native Windows System (Segoe UI) for a clean, distraction-free look
+- Version bumped to v1.0.3
+
+### Fixed
+- GitHub Releases update check trusts Windows OS certificates via rustls-tls-native-roots, uses a 15s timeout, and shows exact error details if offline`;
+
+export const V1_0_1_RELEASE_NOTES = `### Added
 - Optional "Include identification questions" toggle in Quiz setup and Settings (off by default for MCQ + True/False focus)
 - Update log organized by date and version with automatic cleanup of the oldest 1–2 logs if storage grows
 
@@ -68,7 +85,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.1", date: "2027-01-01", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.3", date: "2027-01-01", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.1", date: "2027-01-01", notes: V1_0_1_RELEASE_NOTES },
   { version: "1.0.0", date: "2027-01-01", notes: V1_0_0_RELEASE_NOTES },
 ];
 

@@ -61,7 +61,15 @@ export type Attempt = {
 
 export type Seat = "you" | "partner";
 
-export type ThemePresetId = "hearth" | "hof" | "dottore" | "sage" | "midnight" | "custom";
+export type Profile = {
+  id: string;
+  name: string;
+  avatar?: string;
+};
+
+export type ThemePresetId = "mono" | "hearth" | "hof" | "dottore" | "sage" | "midnight" | "custom";
+
+export type FontPresetId = "system" | "editorial" | "modern" | "classic" | "mono" | "warm";
 
 export type ThemeColors = {
   paper: string;
@@ -75,33 +83,43 @@ export type Settings = {
   you: string;
   partner: string;
   seat: Seat;
+  profiles: Profile[];
+  activeProfileId: string;
+  customLogo?: string;
   reveal: boolean;
   count: number;
   questionMode: QuestionMode;
   includeIdentification: boolean;
   folders: string[];
   themePreset: ThemePresetId;
+  fontPreset: FontPresetId;
+  sidebarAutoHide: boolean;
   customColors: ThemeColors;
 };
 
 export const defaultThemeColors: ThemeColors = {
-  paper: "#f3eee6",
-  sheet: "#fbf7f0",
-  ink: "#221e1a",
-  cover: "#2a2420",
-  accent: "#9a4318",
+  paper: "#ffffff",
+  sheet: "#f5f5f5",
+  ink: "#111111",
+  cover: "#0a0a0a",
+  accent: "#111111",
 };
 
 export const defaultSettings: Settings = {
-  you: "Drei",
-  partner: "Nikki",
+  you: "",
+  partner: "",
   seat: "you",
+  profiles: [],
+  activeProfileId: "",
+  customLogo: undefined,
   reveal: true,
   count: 20,
   questionMode: "mcq-tf",
   includeIdentification: false,
   folders: [],
-  themePreset: "hearth",
+  themePreset: "mono",
+  fontPreset: "system",
+  sidebarAutoHide: true,
   customColors: { ...defaultThemeColors },
 };
 

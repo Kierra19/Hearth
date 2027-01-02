@@ -22,7 +22,7 @@ import { parseImport } from "@/lib/study/import";
 import { sampleDeck, SAMPLE_ID } from "@/lib/study/sample";
 import { clip } from "@/lib/study/shape";
 import { applyTheme } from "@/lib/study/themes";
-import type { Attempt, Deck, Question, Seat, Section, Settings, View } from "@/lib/study/types";
+import type { Attempt, Deck, Profile, Question, Section, Settings, View } from "@/lib/study/types";
 import { defaultSettings, MAX_QUESTIONS, MAX_SECTIONS } from "@/lib/study/types";
 
 type StudyApi = {
@@ -41,7 +41,11 @@ type StudyApi = {
   locked: boolean;
   setLocked: (locked: boolean) => void;
   entered: boolean;
-  enterAs: (seat: Seat) => void;
+  activeProfile: Profile | null;
+  enterAs: (profileId: string) => void;
+  createProfile: (name: string, avatar?: string) => Promise<Profile | null>;
+  updateProfile: (id: string, patch: { name?: string; avatar?: string | null }) => Promise<void>;
+  deleteProfile: (id: string) => Promise<void>;
   switchProfile: () => void;
   seatName: string;
   readNotes: (input: { filename: string; text: string; truncated: boolean }) => Promise<void>;
@@ -136,16 +140,59 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    applyTheme(settings.themePreset, settings.customColors);
-  }, [settings.themePreset, settings.customColors]);
+    applyTheme(settings.themePreset, settings.customColors, settings.fontPreset);
+  }, [settings.themePreset, settings.customColors, settings.fontPreset]);
 
   const enterAs = useCallback(
-    (seat: Seat) => {
-      void patchSettings({ seat });
+    (profileId: string) => {
+      void patchSettings({ activeProfileId: profileId });
       setEntered(true);
       setViewState("library");
     },
     [patchSettings],
+  );
+
+  const createProfile = useCallback(
+    async (rawName: string, avatar?: string): Promise<Profile | null> => {
+      const name = clip(rawName, 32);
+      if (!name) return null;
+      const profile: Profile = { id: freshId(), name, avatar };
+      const nextProfiles = [...settings.profiles, profile];
+      await patchSettings({
+        profiles: nextProfiles,
+        activeProfileId: settings.activeProfileId || profile.id,
+      });
+      return profile;
+    },
+    [settings.profiles, settings.activeProfileId, patchSettings],
+  );
+
+  const updateProfile = useCallback(
+    async (id: string, patch: { name?: string; avatar?: string | null }) => {
+      const nextProfiles = settings.profiles.map((profile) => {
+        if (profile.id !== id) return profile;
+        const name = patch.name !== undefined ? clip(patch.name, 32) || profile.name : profile.name;
+        const avatar =
+          patch.avatar === null ? undefined : patch.avatar !== undefined ? patch.avatar : profile.avatar;
+        return { ...profile, name, avatar };
+      });
+      await patchSettings({ profiles: nextProfiles });
+    },
+    [settings.profiles, patchSettings],
+  );
+
+  const deleteProfile = useCallback(
+    async (id: string) => {
+      const nextProfiles = settings.profiles.filter((profile) => profile.id !== id);
+      const nextActive =
+        settings.activeProfileId === id ? (nextProfiles[0]?.id ?? "") : settings.activeProfileId;
+      await patchSettings({
+        profiles: nextProfiles,
+        activeProfileId: nextActive,
+      });
+      if (nextProfiles.length === 0) setEntered(false);
+    },
+    [settings.profiles, settings.activeProfileId, patchSettings],
   );
 
   const switchProfile = useCallback(() => {
@@ -358,7 +405,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const active = decks.find((deck) => deck.id === activeId) ?? null;
-  const seatName = settings.seat === "partner" ? settings.partner : settings.you;
+  const activeProfile =
+    settings.profiles.find((profile) => profile.id === settings.activeProfileId) ??
+    settings.profiles[0] ??
+    null;
+  const seatName = activeProfile?.name || "You";
 
   const api = useMemo<StudyApi>(
     () => ({
@@ -377,9 +428,13 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       locked,
       setLocked,
       entered,
+      activeProfile,
       enterAs,
+      createProfile,
+      updateProfile,
+      deleteProfile,
       switchProfile,
-      seatName: clip(seatName, 32) || "Drei",
+      seatName: clip(seatName, 32) || "You",
       readNotes,
       addQuestions,
       importText,
@@ -404,7 +459,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       notice,
       locked,
       entered,
+      activeProfile,
       enterAs,
+      createProfile,
+      updateProfile,
+      deleteProfile,
       switchProfile,
       seatName,
       readNotes,

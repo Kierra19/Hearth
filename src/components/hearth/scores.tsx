@@ -48,12 +48,14 @@ export function Scores() {
     .slice(0, 6);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
       <header>
         <p className="text-sm font-medium text-muted">Scores</p>
         <h1 className="font-serif text-4xl">How the rounds went.</h1>
       </header>
-      <ul className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <div className="flex flex-col gap-6">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
         {[...bySeat.entries()].map(([seat, row]) => (
           <li key={seat} className="rounded-2xl border border-line bg-sheet p-4">
             <p className="text-sm text-muted">{seat}</p>
@@ -84,8 +86,9 @@ export function Scores() {
           </ul>
         </section>
       ) : null}
-      <section className="flex flex-col gap-3">
-        <h2 className="font-serif text-2xl">Recent rounds</h2>
+        </div>
+        <section className="flex flex-col gap-3">
+          <h2 className="font-serif text-2xl">Recent rounds</h2>
         <ul className="flex flex-col">
           {attempts.slice(0, 20).map((attempt) => (
             <li
@@ -103,6 +106,7 @@ export function Scores() {
           ))}
         </ul>
       </section>
+      </div>
     </div>
   );
 }

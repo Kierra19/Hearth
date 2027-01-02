@@ -21,7 +21,8 @@ export function Reader() {
   }
 
   return (
-    <article className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+    <div className="mx-auto grid w-full max-w-6xl gap-8 lg:grid-cols-[minmax(0,1fr)_240px]">
+      <article className="flex min-w-0 flex-col gap-8">
       <header className="flex flex-col gap-3">
         <p className="text-sm font-medium text-muted">{deck.subject}</p>
         <h1 className="font-serif text-4xl text-ink md:text-5xl">{deck.title}</h1>
@@ -70,7 +71,7 @@ export function Reader() {
 
       <div className="flex flex-col gap-6">
         {deck.sections.map((section) => (
-          <section key={section.id} className="flex flex-col gap-3 border-t border-line pt-5">
+          <section id={`sec-${section.id}`} key={section.id} className="flex flex-col gap-3 border-t border-line pt-5 scroll-mt-6">
             <h2 className="font-serif text-3xl text-ink">{section.heading}</h2>
             {section.summary ? <p className="text-base text-ink">{section.summary}</p> : null}
             {section.points.length > 0 ? (
@@ -134,6 +135,24 @@ export function Reader() {
           </div>
         )}
       </section>
-    </article>
+      </article>
+      <aside className="hidden lg:block">
+        <div className="sticky top-6 flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-4">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted">Contents</p>
+          <nav className="flex flex-col gap-1.5">
+            {deck.sections.map((section) => (
+              <a
+                key={section.id}
+                href={`#sec-${section.id}`}
+                className="truncate rounded-lg px-2 py-1 text-sm text-muted hover:bg-paper hover:text-ink"
+              >
+                {section.heading}
+              </a>
+            ))}
+          </nav>
+          <Button onClick={() => study.openDeck(deck.id, "quiz")}>Quiz this deck</Button>
+        </div>
+      </aside>
+    </div>
   );
 }

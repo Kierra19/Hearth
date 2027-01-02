@@ -442,7 +442,7 @@ export function Quiz() {
 
   if (phase === "pick") {
     return (
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
         <header className="flex flex-col gap-2">
           <p className="text-sm font-medium text-muted">Quiz · {study.seatName}</p>
           <h1 className="font-serif text-4xl text-ink">Practice from your local bank.</h1>
@@ -472,6 +472,8 @@ export function Quiz() {
             </div>
           </section>
         ) : null}
+        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-5">
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">Which questions</legend>
           <div className="flex flex-col gap-2">
@@ -509,6 +511,8 @@ export function Quiz() {
             ))}
           </div>
         </fieldset>
+        </div>
+        <div className="flex flex-col gap-5">
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">How many</legend>
           <div className="flex flex-wrap gap-2">
@@ -569,6 +573,8 @@ export function Quiz() {
               : `All ${pool.length} questions seen — oldest-seen questions rotate back in first.`}
           </p>
         ) : null}
+        </div>
+        </div>
       </div>
     );
   }
@@ -625,7 +631,7 @@ export function Quiz() {
   const correct = revealed && isCorrect(current.question, given);
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm tabular-nums text-muted">
           {index + 1} / {items.length}

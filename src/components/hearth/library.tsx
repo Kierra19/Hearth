@@ -111,7 +111,7 @@ export function Library() {
   const empty = study.ready && study.decks.length === 0;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <header className="flex flex-col gap-2">
         <p className="text-sm font-medium text-muted">The desk</p>
         <h1 className="font-serif text-4xl text-ink md:text-5xl">
@@ -121,6 +121,38 @@ export function Library() {
           Drop notes or a quiz JSON. Hearth builds the reviewer and question bank right on this computer — no Wi-Fi, no server, no account.
         </p>
       </header>
+
+      {!empty ? (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
+            <p className="text-xs text-muted">Decks</p>
+            <p className="mt-0.5 font-serif text-2xl font-semibold tabular-nums text-ink">
+              {study.decks.length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
+            <p className="text-xs text-muted">Questions</p>
+            <p className="mt-0.5 font-serif text-2xl font-semibold tabular-nums text-ink">
+              {study.decks.reduce((sum, d) => sum + d.questions.length, 0)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
+            <p className="text-xs text-muted">Due for {study.seatName}</p>
+            <p className="mt-0.5 font-serif text-2xl font-semibold tabular-nums text-ink">
+              {dueQuestionIds(study.attempts, study.decks, "all", study.seatName).size}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-line bg-sheet px-4 py-3">
+            <p className="text-xs text-muted">Last score</p>
+            <p className="mt-0.5 font-serif text-2xl font-semibold tabular-nums text-ink">
+              {(() => {
+                const latest = study.attempts.find((a) => a.seat === study.seatName);
+                return latest ? `${latest.score}/${latest.total}` : "—";
+              })()}
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <label
         onDragOver={(event) => {
@@ -306,7 +338,7 @@ export function Library() {
       ) : null}
 
       {visibleDecks.length > 0 ? (
-        <ul className="grid gap-4 sm:grid-cols-2">
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {visibleDecks.map((deck) => {
             const last = study.attempts.find(
               (attempt) => attempt.deckId === deck.id && attempt.seat === study.seatName,

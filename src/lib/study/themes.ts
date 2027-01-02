@@ -1,4 +1,4 @@
-import type { ThemeColors, ThemePresetId } from "@/lib/study/types";
+import type { FontPresetId, ThemeColors, ThemePresetId } from "@/lib/study/types";
 
 export type ThemePreset = {
   id: Exclude<ThemePresetId, "custom">;
@@ -7,7 +7,84 @@ export type ThemePreset = {
   colors: ThemeColors;
 };
 
+export type FontPreset = {
+  id: FontPresetId;
+  name: string;
+  subtitle: string;
+  sans: string;
+  serif: string;
+};
+
+export const FONT_PRESETS: FontPreset[] = [
+  {
+    id: "system",
+    name: "System",
+    subtitle: "Crisp native Windows look (Segoe UI)",
+    sans: '"Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif',
+    serif: '"Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif',
+  },
+  {
+    id: "editorial",
+    name: "Editorial",
+    subtitle: "Georgia headings & Segoe UI body",
+    sans: '"Segoe UI", ui-sans-serif, system-ui, sans-serif',
+    serif: 'Georgia, "Cambria", ui-serif, serif',
+  },
+  {
+    id: "modern",
+    name: "Clean Sans",
+    subtitle: "Minimal Calibri / Arial pairing",
+    sans: '"Calibri", "Arial", ui-sans-serif, system-ui, sans-serif',
+    serif: '"Calibri", "Arial", ui-sans-serif, system-ui, sans-serif',
+  },
+  {
+    id: "classic",
+    name: "Classic Serif",
+    subtitle: "Traditional paper exam style",
+    sans: '"Cambria", "Times New Roman", Georgia, serif',
+    serif: '"Cambria", "Times New Roman", Georgia, serif',
+  },
+  {
+    id: "mono",
+    name: "Monospace",
+    subtitle: "Technical Consolas / Cascadia look",
+    sans: '"Cascadia Code", "Consolas", ui-monospace, monospace',
+    serif: '"Cascadia Code", "Consolas", ui-monospace, monospace',
+  },
+  {
+    id: "warm",
+    name: "Rounded",
+    subtitle: "Original bundled Fraunces + Outfit",
+    sans: '"Outfit", ui-sans-serif, system-ui, sans-serif',
+    serif: '"Fraunces", ui-serif, Georgia, serif',
+  },
+];
+
 export const THEME_PRESETS: ThemePreset[] = [
+  {
+    id: "mono",
+    name: "Black & White",
+    subtitle: "Crisp plain monochrome (default)",
+    colors: {
+      paper: "#ffffff",
+      sheet: "#f5f5f5",
+      ink: "#111111",
+      cover: "#0a0a0a",
+      accent: "#111111",
+    },
+  },
+  {
+    id: "midnight",
+    name: "Midnight",
+    subtitle: "Dark obsidian slate & warm amber",
+    colors: {
+      paper: "#17181c",
+      sheet: "#212329",
+      ink: "#edece8",
+      cover: "#101114",
+      accent: "#d97736",
+    },
+  },
   {
     id: "hearth",
     name: "Hearth",
@@ -56,18 +133,6 @@ export const THEME_PRESETS: ThemePreset[] = [
       accent: "#3f6e49",
     },
   },
-  {
-    id: "midnight",
-    name: "Midnight",
-    subtitle: "Dark obsidian slate & warm amber",
-    colors: {
-      paper: "#17181c",
-      sheet: "#212329",
-      ink: "#edece8",
-      cover: "#101114",
-      accent: "#d97736",
-    },
-  },
 ];
 
 export const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -104,7 +169,7 @@ function luminance(hex: string): number {
 }
 
 function contrastInk(bg: string): string {
-  return luminance(bg) > 0.179 ? "#1b1815" : "#fff8f2";
+  return luminance(bg) > 0.179 ? "#111111" : "#ffffff";
 }
 
 export function resolveThemeColors(presetId: ThemePresetId, custom: ThemeColors): ThemeColors {
@@ -112,25 +177,36 @@ export function resolveThemeColors(presetId: ThemePresetId, custom: ThemeColors)
   return THEME_PRESETS.find((p) => p.id === presetId)?.colors ?? THEME_PRESETS[0]!.colors;
 }
 
-export function applyTheme(presetId: ThemePresetId, custom: ThemeColors): void {
+export function resolveFontPreset(fontId: FontPresetId): FontPreset {
+  return FONT_PRESETS.find((f) => f.id === fontId) ?? FONT_PRESETS[0]!;
+}
+
+export function applyTheme(
+  presetId: ThemePresetId,
+  custom: ThemeColors,
+  fontId: FontPresetId = "system",
+): void {
   if (typeof document === "undefined") return;
   const colors = resolveThemeColors(presetId, custom);
+  const font = resolveFontPreset(fontId);
   const isDarkPaper = luminance(colors.paper) < 0.35;
   const root = document.documentElement.style;
 
-  const muted = mixHex(colors.ink, colors.paper, isDarkPaper ? 0.38 : 0.32);
-  const line = mixHex(colors.paper, colors.ink, isDarkPaper ? 0.16 : 0.1);
+  const muted = mixHex(colors.ink, colors.paper, isDarkPaper ? 0.38 : 0.42);
+  const line = mixHex(colors.paper, colors.ink, isDarkPaper ? 0.18 : 0.12);
   const coverIsDark = luminance(colors.cover) < 0.45;
   const coverRaise = coverIsDark
-    ? mixHex(colors.cover, "#ffffff", 0.1)
+    ? mixHex(colors.cover, "#ffffff", 0.12)
     : mixHex(colors.cover, "#000000", 0.08);
   const coverMuted = coverIsDark
-    ? mixHex(colors.cover, "#f5f1ec", 0.76)
-    : mixHex(colors.cover, "#1b1815", 0.65);
-  const coverText = coverIsDark ? "#f6f2ec" : "#1e1a16";
+    ? mixHex(colors.cover, "#f5f5f5", 0.72)
+    : mixHex(colors.cover, "#111111", 0.62);
+  const coverText = coverIsDark ? "#f5f5f5" : "#111111";
   const accentDeep = mixHex(colors.accent, "#000000", 0.18);
   const accentInk = contrastInk(colors.accent);
 
+  root.setProperty("--font-sans", font.sans);
+  root.setProperty("--font-serif", font.serif);
   root.setProperty("--color-paper", colors.paper);
   root.setProperty("--color-sheet", colors.sheet);
   root.setProperty("--color-ink", colors.ink);

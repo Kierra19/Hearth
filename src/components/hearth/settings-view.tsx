@@ -1,8 +1,25 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  Camera,
+  ChevronRight,
+  Plus,
+  CircleHelp,
+  Database,
+  Download,
+  FileCode2,
+  LayoutPanelLeft,
+  Palette,
+  RefreshCw,
+  Search,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { downloadText } from "@/lib/study/export-html";
 import { TEMPLATE_JSON, TEMPLATE_TXT } from "@/lib/study/template";
+import { readImageAsDataUrl } from "@/lib/study/images";
 import { extractString } from "@/lib/study/text";
-import { resolveThemeColors, THEME_PRESETS } from "@/lib/study/themes";
+import { FONT_PRESETS, resolveFontPreset, resolveThemeColors, THEME_PRESETS } from "@/lib/study/themes";
 import { UpdateModal } from "@/components/hearth/update-modal";
 import {
   APP_RELEASE_DATE,
@@ -19,13 +36,30 @@ import {
   type UpdateInfo,
   type UpdateStatus,
 } from "@/lib/study/updater";
-import { defaultThemeColors, QUESTION_MODES, QUIZ_LENGTHS, type QuestionMode, type ThemeColors } from "@/lib/study/types";
+import {
+  defaultSettings,
+  defaultThemeColors,
+  QUESTION_MODES,
+  QUIZ_LENGTHS,
+  type QuestionMode,
+  type ThemeColors,
+} from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
 import { Button, Field, fieldClass } from "@/components/hearth/ui";
 
+type CategoryId =
+  | "appearance"
+  | "layout"
+  | "profiles"
+  | "quiz"
+  | "backup"
+  | "template"
+  | "updates"
+  | "reset";
+
 const COLOR_FIELDS: { key: keyof ThemeColors; label: string; hint: string }[] = [
   { key: "accent", label: "Accent", hint: "Buttons, highlights & active profile" },
-  { key: "cover", label: "Sidebar", hint: "Navigation rail & mobile bar" },
+  { key: "cover", label: "Sidebar", hint: "Navigation panel & mobile bar" },
   { key: "paper", label: "Background", hint: "Main page canvas" },
   { key: "sheet", label: "Cards", hint: "Decks, inputs & quiz boxes" },
   { key: "ink", label: "Text", hint: "Headings & body copy" },
@@ -33,12 +67,117 @@ const COLOR_FIELDS: { key: keyof ThemeColors; label: string; hint: string }[] = 
 
 export function SettingsView() {
   const study = useStudy();
+  const [activeCategory, setActiveCategory] = useState<CategoryId | null>(null);
+  const [search, setSearch] = useState("");
+  const [newProfileName, setNewProfileName] = useState("");
   const [phrase, setPhrase] = useState("");
   const [armed, setArmed] = useState(false);
   const [wiping, setWiping] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: "idle" });
-  const [modalState, setModalState] = useState<{ mode: "available" | "whats-new" | "preview"; update: UpdateInfo } | null>(null);
+  const [modalState, setModalState] = useState<{
+    mode: "available" | "whats-new" | "preview";
+    update: UpdateInfo;
+  } | null>(null);
   const [skippedVer, setSkippedVer] = useState<string | null>(() => getSkippedVersion());
+
+  const activeColors = resolveThemeColors(study.settings.themePreset, study.settings.customColors);
+  const activePresetName =
+    study.settings.themePreset === "custom"
+      ? "Custom colors"
+      : (THEME_PRESETS.find((p) => p.id === study.settings.themePreset)?.name ?? "Black & White");
+  const activeFont = resolveFontPreset(study.settings.fontPreset);
+  const activeModeLabel =
+    QUESTION_MODES.find((m) => m.id === study.settings.questionMode)?.label ??
+    "Mixed (MCQ + True/False)";
+
+  const categories: {
+    id: CategoryId;
+    title: string;
+    subtitle: string;
+    keywords: string;
+    icon: typeof Palette;
+    danger?: boolean;
+  }[] = useMemo(
+    () => [
+      {
+        id: "appearance",
+        title: "Appearance & Fonts",
+        subtitle: `${activePresetName} · ${activeFont.name}`,
+        keywords: "theme color black white dark mode monochrome font typography segoe georgia serif sans",
+        icon: Palette,
+      },
+      {
+        id: "layout",
+        title: "Layout & Navigation",
+        subtitle: study.settings.sidebarAutoHide ? "Sidebar auto-hides on edge" : "Sidebar pinned open",
+        keywords: "sidebar panel hover autohide pin layout startup screen",
+        icon: LayoutPanelLeft,
+      },
+      {
+        id: "profiles",
+        title: "Profiles",
+        subtitle: study.settings.profiles.length > 0 ? study.settings.profiles.map((p) => p.name).join(", ") : "No profiles yet",
+        keywords: "name profile seat partner user switch",
+        icon: Users,
+      },
+      {
+        id: "quiz",
+        title: "Quiz & Studying",
+        subtitle: `${study.settings.count === 0 ? "All" : study.settings.count} questions · ${activeModeLabel}`,
+        keywords: "length count quiz mcq tf identification short answer reveal feedback study",
+        icon: CircleHelp,
+      },
+      {
+        id: "backup",
+        title: "Backup & Sharing",
+        subtitle: `${study.decks.length} deck${study.decks.length === 1 ? "" : "s"} saved offline`,
+        keywords: "export import json backup merge replace share",
+        icon: Database,
+      },
+      {
+        id: "template",
+        title: "AI Template",
+        subtitle: "Download instructions & JSON schema",
+        keywords: "ai template prompt instructions json pdf external",
+        icon: FileCode2,
+      },
+      {
+        id: "updates",
+        title: "Updates & About",
+        subtitle: `Hearth v${APP_VERSION}`,
+        keywords: "version update github release changelog whats new check skip",
+        icon: RefreshCw,
+      },
+      {
+        id: "reset",
+        title: "Reset & Data",
+        subtitle: "Factory wipe everything on this PC",
+        keywords: "wipe reset delete erase clear data factory",
+        icon: Trash2,
+        danger: true,
+      },
+    ],
+    [
+      activePresetName,
+      activeFont.name,
+      study.settings.sidebarAutoHide,
+      study.settings.profiles,
+      study.settings.count,
+      study.decks.length,
+      activeModeLabel,
+    ],
+  );
+
+  const filteredCategories = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter(
+      (c) =>
+        c.title.toLowerCase().includes(q) ||
+        c.subtitle.toLowerCase().includes(q) ||
+        c.keywords.includes(q),
+    );
+  }, [categories, search]);
 
   async function handleCheckUpdate() {
     setUpdateStatus({ state: "checking" });
@@ -62,8 +201,6 @@ export function SettingsView() {
       setUpdateStatus({ state: "unavailable", message: result.message });
     }
   }
-
-  const activeColors = resolveThemeColors(study.settings.themePreset, study.settings.customColors);
 
   function pickPreset(presetId: (typeof THEME_PRESETS)[number]["id"]) {
     const preset = THEME_PRESETS.find((p) => p.id === presetId);
@@ -110,445 +247,770 @@ export function SettingsView() {
     }
   }
 
-  return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8">
-      <header className="flex flex-col gap-2">
-        <p className="text-sm font-medium text-muted">Settings</p>
-        <h1 className="font-serif text-4xl">Local only, built to share.</h1>
-        <p className="text-muted">
-          Everything lives inside this app on this computer. Export a single deck or a backup file to send it over chat, then merge without wiping your own progress.
-        </p>
-      </header>
+  const modal = modalState ? (
+    <UpdateModal
+      update={modalState.update}
+      mode={modalState.mode}
+      history={modalState.mode === "whats-new" ? getUpdateLog() : undefined}
+      installing={updateStatus.state === "installing"}
+      progress={updateStatus.state === "installing" ? updateStatus.progress : undefined}
+      onUpdateNow={() => {
+        if (modalState.mode === "preview") {
+          setModalState(null);
+          return;
+        }
+        void handleInstallUpdate(modalState.update);
+      }}
+      onSkipVersion={() => {
+        if (modalState.mode === "available") {
+          skipVersion(modalState.update.version);
+          setSkippedVer(modalState.update.version);
+          study.setNotice(`Skipped v${modalState.update.version}.`);
+        }
+        setModalState(null);
+      }}
+      onDismiss={() => setModalState(null)}
+    />
+  ) : null;
 
-      <section className="flex flex-col gap-4 border-t border-line pt-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="font-serif text-2xl">Appearance</h2>
-            <p className="text-sm text-muted">Pick a ready-made color theme or tweak every swatch yourself.</p>
-          </div>
-          <Button
-            variant="ghost"
-            onClick={() =>
-              void study.patchSettings({
-                themePreset: "hearth",
-                customColors: { ...defaultThemeColors },
-              })
-            }
-          >
-            Reset colors
-          </Button>
-        </div>
+  // Top-level Android-style Settings hub
+  if (!activeCategory) {
+    return (
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+        <header className="flex flex-col gap-1">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Settings</h1>
+          <p className="text-sm text-muted">Customize Hearth offline on this PC.</p>
+        </header>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          {THEME_PRESETS.map((preset) => {
-            const on = study.settings.themePreset === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() => pickPreset(preset.id)}
-                className={`flex flex-col gap-3 rounded-2xl border bg-sheet p-4 text-left transition-colors duration-150 ${
-                  on ? "border-accent" : "border-line hover:border-accent"
-                }`}
-              >
-                <div className="flex items-center gap-1.5">
-                  {(["cover", "accent", "paper", "sheet", "ink"] as const).map((key) => (
-                    <span
-                      key={key}
-                      className="size-6 rounded-full border border-line"
-                      style={{ backgroundColor: preset.colors[key] }}
-                      aria-hidden="true"
-                    />
-                  ))}
-                </div>
-                <div>
-                  <p className="font-medium text-ink">
-                    {preset.name}
-                    {on ? <span className="ml-2 text-xs text-accent">Active</span> : null}
-                  </p>
-                  <p className="text-xs text-muted">{preset.subtitle}</p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="rounded-2xl border border-line bg-sheet p-4">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="text-sm font-medium text-ink">Custom colors</p>
-            {study.settings.themePreset === "custom" ? (
-              <span className="text-xs text-accent">Custom active</span>
-            ) : (
-              <span className="text-xs text-muted">Adjust any swatch to customize</span>
-            )}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {COLOR_FIELDS.map((field) => (
-              <label
-                key={field.key}
-                className="flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3 py-2"
-              >
-                <span>
-                  <span className="block text-sm font-medium text-ink">{field.label}</span>
-                  <span className="block text-xs text-muted">{field.hint}</span>
-                </span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span className="font-mono text-xs uppercase text-muted">
-                    {activeColors[field.key]}
-                  </span>
-                  <input
-                    type="color"
-                    value={activeColors[field.key]}
-                    onChange={(event) => updateColor(field.key, event.target.value)}
-                    aria-label={`${field.label} color`}
-                    className="size-8 cursor-pointer rounded-lg border border-line bg-transparent p-0"
-                  />
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <div className="flex flex-col gap-4 border-t border-line pt-6">
-        <h2 className="font-serif text-2xl">Profiles</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Profile 1">
-            <input
-              className={fieldClass}
-              value={study.settings.you}
-              maxLength={32}
-              onChange={(event) => void study.patchSettings({ you: event.target.value })}
-            />
-          </Field>
-          <Field label="Profile 2">
-            <input
-              className={fieldClass}
-              value={study.settings.partner}
-              maxLength={32}
-              onChange={(event) => void study.patchSettings({ partner: event.target.value })}
-            />
-          </Field>
-        </div>
-        <Button variant="ghost" className="self-start" onClick={study.switchProfile}>
-          Return to startup page
-        </Button>
-      </div>
-
-      <div className="flex flex-col gap-3 border-t border-line pt-6">
-        <p className="text-sm font-medium">Default quiz length</p>
-        <div className="flex flex-wrap gap-2">
-          {QUIZ_LENGTHS.map((count) => (
-            <Button
-              key={count}
-              variant={study.settings.count === count ? "primary" : "ghost"}
-              onClick={() => void study.patchSettings({ count })}
-            >
-              {count}
-            </Button>
-          ))}
-          <Button
-            variant={study.settings.count === 0 ? "primary" : "ghost"}
-            onClick={() => void study.patchSettings({ count: 0 })}
-          >
-            All
-          </Button>
-        </div>
-        <p className="text-sm text-muted">
-          Sets your default round size regardless of how many questions are inside the imported JSON. Larger banks automatically rotate unseen questions first.
-        </p>
-      </div>
-
-      <button
-        type="button"
-        role="switch"
-        aria-checked={study.settings.reveal}
-        onClick={() => void study.patchSettings({ reveal: !study.settings.reveal })}
-        className="flex min-h-11 items-center justify-between gap-4 rounded-2xl border border-line bg-sheet px-4 py-3 text-left"
-      >
-        <span>
-          <span className="block font-medium">Show the answer after each question</span>
-          <span className="text-sm text-muted">Off means you only see the score at the end.</span>
-        </span>
-        <span
-          className={`relative h-7 w-12 shrink-0 rounded-full ${study.settings.reveal ? "bg-accent" : "bg-line"}`}
-        >
-          <span
-            className={`absolute top-1 size-5 rounded-full bg-sheet ${study.settings.reveal ? "left-6" : "left-1"}`}
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted"
+            aria-hidden="true"
           />
-        </span>
-      </button>
-
-      <label className="flex flex-col gap-2">
-        <span className="text-sm font-medium">Default question types</span>
-        <select
-          value={study.settings.questionMode}
-          onChange={(event) => {
-            const next = event.target.value as QuestionMode;
-            void study.patchSettings({
-              questionMode: next,
-              includeIdentification: next === "all" || next === "short",
-            });
-          }}
-          aria-label="Default question types"
-          className={fieldClass}
-        >
-          {QUESTION_MODES.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.label}
-            </option>
-          ))}
-        </select>
-        <span className="text-sm text-muted">
-          Choose Mixed, Multiple choice only, True / False only, or Identification only.
-        </span>
-      </label>
-
-      <section className="flex flex-col gap-3 border-t border-line pt-6">
-        <h2 className="font-serif text-2xl">Backup &amp; sharing</h2>
-        <p className="text-sm text-muted">
-          Download a JSON snapshot of your decks and scores. Use <strong>Merge backup</strong> when your partner sends you hers so nothing on your computer gets erased.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              const payload = JSON.stringify(
-                {
-                  version: 1,
-                  decks: study.decks,
-                  attempts: study.attempts,
-                  settings: study.settings,
-                },
-                null,
-                2,
-              );
-              void downloadText("hearth-backup.json", payload, "application/json")
-                .then((outcome) => {
-                  if (outcome === "saved") study.setNotice("Saved hearth-backup.json.");
-                })
-                .catch(() => study.setNotice("Could not save the backup file."));
-            }}
-          >
-            Download backup
-          </Button>
-          <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-accent bg-sheet px-4 text-sm font-medium text-accent">
-            Merge backup
-            <input
-              type="file"
-              accept="application/json,.json"
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void importBackup(file, "merge");
-              }}
-            />
-          </label>
-          <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-line bg-sheet px-4 text-sm font-medium">
-            Replace everything
-            <input
-              type="file"
-              accept="application/json,.json"
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void importBackup(file, "replace");
-              }}
-            />
-          </label>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search settings…"
+            aria-label="Search settings"
+            className={`${fieldClass} pl-10`}
+          />
         </div>
-      </section>
 
-      <section className="flex flex-col gap-3 border-t border-line pt-6">
-        <h2 className="font-serif text-2xl">Template for external AI</h2>
-        <p className="text-sm text-muted">
-          Optional: if you ever want an external AI to turn a PDF into a quiz deck, give it these instructions and drop the returned JSON onto your Desk offline.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              void downloadText("hearth-template.json", TEMPLATE_JSON, "application/json")
-                .then((outcome) => {
-                  if (outcome === "saved") study.setNotice("Saved hearth-template.json.");
-                })
-                .catch(() => study.setNotice("Could not save hearth-template.json."));
-            }}
-          >
-            Download JSON template
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              void downloadText("hearth-instructions.txt", TEMPLATE_TXT, "text/plain")
-                .then((outcome) => {
-                  if (outcome === "saved") study.setNotice("Saved hearth-instructions.txt.");
-                })
-                .catch(() => study.setNotice("Could not save hearth-instructions.txt."));
-            }}
-          >
-            Download instructions
-          </Button>
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-3 border-t border-line pt-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="font-serif text-2xl">Updates</h2>
-            <p className="text-sm text-muted">
-              Hearth v{APP_VERSION}. Studying always works offline — launch checks stay silent if you have no Wi-Fi or skip a version.
+        <div className="grid gap-2.5 md:grid-cols-2">
+          {filteredCategories.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-muted">
+              No settings match &ldquo;{search}&rdquo;.
             </p>
-          </div>
+          ) : (
+            filteredCategories.map((cat) => {
+              const Icon = cat.icon;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setActiveCategory(cat.id)}
+                  className="flex min-h-18 w-full items-center gap-4 rounded-2xl border border-line bg-sheet px-4 py-3 text-left transition-colors hover:border-accent hover:bg-paper"
+                >
+                  <span
+                    className={`flex size-10 shrink-0 items-center justify-center rounded-full ${
+                      cat.danger ? "bg-bad-soft text-bad" : "bg-paper text-ink"
+                    }`}
+                  >
+                    <Icon className="size-5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block text-base font-medium ${
+                        cat.danger ? "text-bad" : "text-ink"
+                      }`}
+                    >
+                      {cat.title}
+                    </span>
+                    <span className="block truncate text-xs text-muted">{cat.subtitle}</span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden="true" />
+                </button>
+              );
+            })
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="ghost"
-            disabled={updateStatus.state === "checking" || updateStatus.state === "installing"}
-            onClick={() => void handleCheckUpdate()}
-          >
-            {updateStatus.state === "checking" ? "Checking…" : "Check for updates"}
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() =>
-              setModalState({
-                mode: "whats-new",
-                update: {
-                  version: APP_VERSION,
-                  date: APP_RELEASE_DATE,
-                  notes: CURRENT_RELEASE_NOTES,
-                  sections: parseReleaseNotes(CURRENT_RELEASE_NOTES),
-                },
-              })
-            }
-          >
-            What&apos;s new
-          </Button>
-          <Button
-            variant="quiet"
-            onClick={() =>
-              setModalState({
-                mode: "preview",
-                update: {
-                  version: "1.0.2",
-                  date: APP_RELEASE_DATE,
-                  notes: PREVIEW_UPDATE_NOTES,
-                  sections: parseReleaseNotes(PREVIEW_UPDATE_NOTES),
-                },
-              })
-            }
-          >
-            Preview update popup
-          </Button>
-          {updateStatus.state === "available" ? (
-            <Button onClick={() => setModalState({ mode: "available", update: updateStatus.update })}>
-              View v{updateStatus.update.version}
-            </Button>
-          ) : null}
-        </div>
-        {skippedVer ? (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-            <span>Skipped v{skippedVer} on launch.</span>
-            <button
-              type="button"
-              className="font-medium text-accent underline-offset-2 hover:underline"
-              onClick={() => {
-                clearSkippedVersion();
-                setSkippedVer(null);
-                study.setNotice(`Cleared skip for v${skippedVer}.`);
-              }}
-            >
-              Reset skip
-            </button>
-          </div>
-        ) : null}
-        {updateStatus.state === "up-to-date" ? (
-          <p className="text-sm text-good">You are on the latest version (v{APP_VERSION}).</p>
-        ) : null}
-        {updateStatus.state === "installing" ? (
-          <p className="text-sm text-muted">{updateStatus.progress}</p>
-        ) : null}
-        {updateStatus.state === "unavailable" ? (
-          <p className="text-sm text-muted">{updateStatus.message}</p>
-        ) : null}
-      </section>
 
-      {modalState ? (
-        <UpdateModal
-          update={modalState.update}
-          mode={modalState.mode}
-          history={modalState.mode === "whats-new" ? getUpdateLog() : undefined}
-          installing={updateStatus.state === "installing"}
-          progress={updateStatus.state === "installing" ? updateStatus.progress : undefined}
-          onUpdateNow={() => {
-            if (modalState.mode === "preview") {
-              setModalState(null);
-              return;
-            }
-            void handleInstallUpdate(modalState.update);
-          }}
-          onSkipVersion={() => {
-            if (modalState.mode === "available") {
-              skipVersion(modalState.update.version);
-              setSkippedVer(modalState.update.version);
-              study.setNotice(`Skipped v${modalState.update.version}.`);
-            }
-            setModalState(null);
-          }}
-          onDismiss={() => setModalState(null)}
-        />
-      ) : null}
+        {modal}
+      </div>
+    );
+  }
 
-      <section className="flex flex-col gap-3 rounded-2xl border border-bad bg-bad-soft p-4">
-        <h2 className="font-serif text-2xl text-bad">Factory wipe</h2>
-        <p className="text-sm text-ink">
-          Erases every deck, question, score, and name on this device. This cannot be undone.
-        </p>
-        {armed ? (
-          <div className="flex flex-col gap-3">
-            <label className="text-sm font-medium text-ink" htmlFor="wipe-phrase">
-              Type WIPE
-            </label>
-            <input
-              id="wipe-phrase"
-              value={phrase}
-              onChange={(event) => setPhrase(event.target.value)}
-              className={fieldClass}
-              autoComplete="off"
-            />
-            <div className="flex flex-wrap gap-2">
+  const activeMeta = categories.find((c) => c.id === activeCategory)!;
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+      <div className="flex flex-col gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveCategory(null)}
+          className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-lg pr-2 text-sm text-muted hover:text-ink"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          <span>Settings</span>
+        </button>
+        <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">
+          {activeMeta.title}
+        </h1>
+      </div>
+
+      {activeCategory === "appearance" ? (
+        <div className="flex flex-col gap-6">
+          <section className="flex flex-col gap-3 rounded-2xl border border-line bg-sheet p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {study.settings.customLogo ? (
+                  <img
+                    src={study.settings.customLogo}
+                    alt="Current app logo"
+                    className="size-12 rounded-xl border border-line bg-paper object-cover"
+                  />
+                ) : (
+                  <span className="flex size-12 items-center justify-center rounded-xl border border-line bg-cover font-serif text-lg font-semibold text-[var(--color-cover-text)]">
+                    H
+                  </span>
+                )}
+                <div>
+                  <h2 className="text-base font-medium text-ink">App logo</h2>
+                  <p className="text-xs text-muted">
+                    Shows in the sidebar, header, and startup screen (PNG, JPG, WebP, or SVG).
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <label className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-accent bg-paper px-3 text-xs font-medium text-accent">
+                  <Camera className="size-3.5" aria-hidden="true" />
+                  <span>{study.settings.customLogo ? "Change logo" : "Upload logo"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (!file) return;
+                      void readImageAsDataUrl(file, { maxSize: 256, preserveTransparency: true })
+                        .then((dataUrl) => {
+                          void study.patchSettings({ customLogo: dataUrl });
+                          study.setNotice("Updated in-app logo.");
+                        })
+                        .catch((err: unknown) =>
+                          study.setNotice(err instanceof Error ? err.message : "Could not load logo."),
+                        );
+                    }}
+                  />
+                </label>
+                {study.settings.customLogo ? (
+                  <Button
+                    variant="quiet"
+                    onClick={() => {
+                      void study.patchSettings({ customLogo: undefined });
+                      study.setNotice("Reset app logo to default.");
+                    }}
+                  >
+                    Reset
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+            <p className="text-xs text-muted">
+              Note: Windows bakes the desktop/taskbar <code className="font-mono">.exe</code> icon at build time — to change the Windows file icon itself, replace <code className="font-mono">src-tauri/icons/icon.ico</code> and <code className="font-mono">icon.png</code> before building a release.
+            </p>
+          </section>
+          <section className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-medium text-ink">Font style</h2>
+                <p className="text-xs text-muted">100% offline fonts built into Windows &amp; Hearth.</p>
+              </div>
               <Button
-                variant="danger"
-                disabled={wiping || phrase.trim().toUpperCase() !== "WIPE"}
-                onClick={() => void wipe()}
+                variant="quiet"
+                onClick={() => void study.patchSettings({ fontPreset: defaultSettings.fontPreset })}
               >
-                {wiping ? "Wiping…" : "Erase everything"}
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setArmed(false);
-                  setPhrase("");
-                }}
-              >
-                Cancel
+                Reset font
               </Button>
             </div>
-          </div>
-        ) : (
-          <Button variant="danger" className="self-start" onClick={() => setArmed(true)}>
-            Factory wipe
+            <div className="grid gap-2 sm:grid-cols-2">
+              {FONT_PRESETS.map((font) => {
+                const on = study.settings.fontPreset === font.id;
+                return (
+                  <button
+                    key={font.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => void study.patchSettings({ fontPreset: font.id })}
+                    className={`flex flex-col gap-1 rounded-2xl border bg-sheet p-4 text-left transition-colors ${
+                      on ? "border-accent" : "border-line hover:border-accent"
+                    }`}
+                  >
+                    <span className="text-lg font-medium text-ink" style={{ fontFamily: font.serif }}>
+                      {font.name}
+                      {on ? <span className="ml-2 text-xs font-normal text-accent">Active</span> : null}
+                    </span>
+                    <span className="text-xs text-muted" style={{ fontFamily: font.sans }}>
+                      {font.subtitle}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-3 border-t border-line pt-5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-medium text-ink">Color theme</h2>
+                <p className="text-xs text-muted">Black &amp; White default, or switch to a custom colorway.</p>
+              </div>
+              <Button
+                variant="quiet"
+                onClick={() =>
+                  void study.patchSettings({
+                    themePreset: defaultSettings.themePreset,
+                    customColors: { ...defaultThemeColors },
+                  })
+                }
+              >
+                Reset colors
+              </Button>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {THEME_PRESETS.map((preset) => {
+                const on = study.settings.themePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => pickPreset(preset.id)}
+                    className={`flex flex-col gap-2.5 rounded-2xl border bg-sheet p-4 text-left transition-colors ${
+                      on ? "border-accent" : "border-line hover:border-accent"
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {(["cover", "accent", "paper", "sheet", "ink"] as const).map((key) => (
+                        <span
+                          key={key}
+                          className="size-5 rounded-full border border-line"
+                          style={{ backgroundColor: preset.colors[key] }}
+                          aria-hidden="true"
+                        />
+                      ))}
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-ink">
+                        {preset.name}
+                        {on ? <span className="ml-2 text-xs text-accent">Active</span> : null}
+                      </p>
+                      <p className="text-xs text-muted">{preset.subtitle}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-sheet p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-ink">Custom swatches</p>
+              <span className="text-xs text-muted">
+                {study.settings.themePreset === "custom" ? "Custom active" : "Pick any color"}
+              </span>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {COLOR_FIELDS.map((field) => (
+                <label
+                  key={field.key}
+                  className="flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3 py-2"
+                >
+                  <span>
+                    <span className="block text-sm font-medium text-ink">{field.label}</span>
+                    <span className="block text-xs text-muted">{field.hint}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-xs uppercase text-muted">
+                      {activeColors[field.key]}
+                    </span>
+                    <input
+                      type="color"
+                      value={activeColors[field.key]}
+                      onChange={(event) => updateColor(field.key, event.target.value)}
+                      aria-label={`${field.label} color`}
+                      className="size-8 cursor-pointer rounded-lg border border-line bg-transparent p-0"
+                    />
+                  </span>
+                </label>
+              ))}
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {activeCategory === "layout" ? (
+        <div className="flex flex-col gap-3">
+          <SwitchRow
+            title="Auto-hide sidebar on desktop"
+            description="Keeps the full page clear; hover near the left edge to pop the menu open."
+            checked={study.settings.sidebarAutoHide}
+            onToggle={() =>
+              void study.patchSettings({ sidebarAutoHide: !study.settings.sidebarAutoHide })
+            }
+          />
+          <Button variant="ghost" className="self-start" onClick={study.switchProfile}>
+            Return to startup profile picker
           </Button>
-        )}
-      </section>
+        </div>
+      ) : null}
+
+      {activeCategory === "profiles" ? (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
+            {study.settings.profiles.map((profile) => {
+              const initial = profile.name.trim().charAt(0).toUpperCase() || "?";
+              const isActive = study.activeProfile?.id === profile.id;
+              return (
+                <div
+                  key={profile.id}
+                  className={`flex flex-wrap items-center gap-3 rounded-2xl border bg-sheet p-4 ${
+                    isActive ? "border-accent" : "border-line"
+                  }`}
+                >
+                  <label className="relative flex size-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-line bg-paper text-ink hover:border-accent">
+                    {profile.avatar ? (
+                      <img src={profile.avatar} alt={profile.name} className="size-full object-cover" />
+                    ) : (
+                      <span className="font-serif text-lg font-semibold">{initial}</span>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (!file) return;
+                        void readImageAsDataUrl(file, { maxSize: 256, preserveTransparency: false })
+                          .then((dataUrl) => study.updateProfile(profile.id, { avatar: dataUrl }))
+                          .then(() => study.setNotice(`Updated photo for ${profile.name}.`))
+                          .catch((err: unknown) =>
+                            study.setNotice(err instanceof Error ? err.message : "Could not load photo."),
+                          );
+                      }}
+                    />
+                  </label>
+                  <div className="min-w-40 flex-1">
+                    <input
+                      className={fieldClass}
+                      value={profile.name}
+                      maxLength={32}
+                      aria-label={`Profile name for ${profile.name}`}
+                      onChange={(event) =>
+                        void study.updateProfile(profile.id, { name: event.target.value })
+                      }
+                    />
+                    <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted">
+                      {isActive ? <span className="font-medium text-accent">Active</span> : null}
+                      {profile.avatar ? (
+                        <button
+                          type="button"
+                          onClick={() => void study.updateProfile(profile.id, { avatar: null })}
+                          className="hover:text-ink"
+                        >
+                          Remove photo
+                        </button>
+                      ) : (
+                        <span>Tap avatar to add photo</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    {!isActive ? (
+                      <Button
+                        variant="ghost"
+                        onClick={() => void study.patchSettings({ activeProfileId: profile.id })}
+                      >
+                        Use
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="quiet"
+                      onClick={() => {
+                        void study.deleteProfile(profile.id);
+                        study.setNotice(`Removed profile ${profile.name}.`);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-line bg-sheet p-4">
+            <Field label="Add new profile">
+              <div className="flex flex-wrap gap-2">
+                <input
+                  className={`${fieldClass} min-w-48 flex-1`}
+                  value={newProfileName}
+                  maxLength={32}
+                  placeholder="Enter profile name"
+                  onChange={(event) => setNewProfileName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && newProfileName.trim()) {
+                      event.preventDefault();
+                      const createdName = newProfileName.trim();
+                      setNewProfileName("");
+                      void study.createProfile(createdName).then(() =>
+                        study.setNotice(`Added profile ${createdName}.`),
+                      );
+                    }
+                  }}
+                />
+                <Button
+                  disabled={!newProfileName.trim()}
+                  onClick={() => {
+                    const createdName = newProfileName.trim();
+                    if (!createdName) return;
+                    setNewProfileName("");
+                    void study.createProfile(createdName).then(() =>
+                      study.setNotice(`Added profile ${createdName}.`),
+                    );
+                  }}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  Add
+                </Button>
+              </div>
+            </Field>
+            <Button variant="ghost" className="self-start" onClick={study.switchProfile}>
+              Switch on startup page
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {activeCategory === "quiz" ? (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 rounded-2xl border border-line bg-sheet p-4">
+            <p className="text-sm font-medium text-ink">Default quiz length</p>
+            <div className="flex flex-wrap gap-2">
+              {QUIZ_LENGTHS.map((count) => (
+                <Button
+                  key={count}
+                  variant={study.settings.count === count ? "primary" : "ghost"}
+                  onClick={() => void study.patchSettings({ count })}
+                >
+                  {count}
+                </Button>
+              ))}
+              <Button
+                variant={study.settings.count === 0 ? "primary" : "ghost"}
+                onClick={() => void study.patchSettings({ count: 0 })}
+              >
+                All
+              </Button>
+            </div>
+            <p className="text-xs text-muted">
+              Overrides the question count in any imported JSON. Larger banks rotate unseen questions first automatically.
+            </p>
+          </div>
+
+          <label className="flex flex-col gap-2 rounded-2xl border border-line bg-sheet p-4">
+            <span className="text-sm font-medium text-ink">Default question types</span>
+            <select
+              value={study.settings.questionMode}
+              onChange={(event) => {
+                const next = event.target.value as QuestionMode;
+                void study.patchSettings({
+                  questionMode: next,
+                  includeIdentification: next === "all" || next === "short",
+                });
+              }}
+              aria-label="Default question types"
+              className={fieldClass}
+            >
+              {QUESTION_MODES.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs text-muted">
+              Choose Mixed, Multiple choice only, True / False only, or Identification only.
+            </span>
+          </label>
+
+          <SwitchRow
+            title="Show answer after each question"
+            description="Off means you only see your score at the end of the round."
+            checked={study.settings.reveal}
+            onToggle={() => void study.patchSettings({ reveal: !study.settings.reveal })}
+          />
+        </div>
+      ) : null}
+
+      {activeCategory === "backup" ? (
+        <div className="flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-4">
+          <p className="text-sm text-muted">
+            Save a JSON snapshot of your decks and scores. Use <strong>Merge backup</strong> when your partner sends you theirs so nothing on your PC gets erased.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const payload = JSON.stringify(
+                  {
+                    version: 1,
+                    decks: study.decks,
+                    attempts: study.attempts,
+                    settings: study.settings,
+                  },
+                  null,
+                  2,
+                );
+                void downloadText("hearth-backup.json", payload, "application/json")
+                  .then((outcome) => {
+                    if (outcome === "saved") study.setNotice("Saved hearth-backup.json.");
+                  })
+                  .catch(() => study.setNotice("Could not save the backup file."));
+              }}
+            >
+              <Download className="size-4" aria-hidden="true" />
+              Download backup
+            </Button>
+            <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-accent bg-paper px-4 text-sm font-medium text-accent">
+              Merge backup
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void importBackup(file, "merge");
+                }}
+              />
+            </label>
+            <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-line bg-paper px-4 text-sm font-medium">
+              Replace everything
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void importBackup(file, "replace");
+                }}
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
+
+      {activeCategory === "template" ? (
+        <div className="flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-4">
+          <p className="text-sm text-muted">
+            Give these files to any external AI to convert a PDF or lecture notes into a Hearth deck (detailed cited reviewer + balanced quiz bank).
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                void downloadText("hearth-template.json", TEMPLATE_JSON, "application/json")
+                  .then((outcome) => {
+                    if (outcome === "saved") study.setNotice("Saved hearth-template.json.");
+                  })
+                  .catch(() => study.setNotice("Could not save hearth-template.json."));
+              }}
+            >
+              Download JSON template
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                void downloadText("hearth-instructions.txt", TEMPLATE_TXT, "text/plain")
+                  .then((outcome) => {
+                    if (outcome === "saved") study.setNotice("Saved hearth-instructions.txt.");
+                  })
+                  .catch(() => study.setNotice("Could not save hearth-instructions.txt."));
+              }}
+            >
+              Download instructions
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {activeCategory === "updates" ? (
+        <div className="flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-4">
+          <p className="text-sm text-muted">
+            Hearth v{APP_VERSION}. Studying always works offline — launch checks stay silent if you have no Wi-Fi or skip a version.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="ghost"
+              disabled={updateStatus.state === "checking" || updateStatus.state === "installing"}
+              onClick={() => void handleCheckUpdate()}
+            >
+              {updateStatus.state === "checking" ? "Checking…" : "Check for updates"}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setModalState({
+                  mode: "whats-new",
+                  update: {
+                    version: APP_VERSION,
+                    date: APP_RELEASE_DATE,
+                    notes: CURRENT_RELEASE_NOTES,
+                    sections: parseReleaseNotes(CURRENT_RELEASE_NOTES),
+                  },
+                })
+              }
+            >
+              What&apos;s new
+            </Button>
+            <Button
+              variant="quiet"
+              onClick={() =>
+                setModalState({
+                  mode: "preview",
+                  update: {
+                    version: "1.0.4",
+                    date: APP_RELEASE_DATE,
+                    notes: PREVIEW_UPDATE_NOTES,
+                    sections: parseReleaseNotes(PREVIEW_UPDATE_NOTES),
+                  },
+                })
+              }
+            >
+              Preview update popup
+            </Button>
+            {updateStatus.state === "available" ? (
+              <Button onClick={() => setModalState({ mode: "available", update: updateStatus.update })}>
+                View v{updateStatus.update.version}
+              </Button>
+            ) : null}
+          </div>
+          {skippedVer ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+              <span>Skipped v{skippedVer} on launch.</span>
+              <button
+                type="button"
+                className="font-medium text-accent underline-offset-2 hover:underline"
+                onClick={() => {
+                  clearSkippedVersion();
+                  setSkippedVer(null);
+                  study.setNotice(`Cleared skip for v${skippedVer}.`);
+                }}
+              >
+                Reset skip
+              </button>
+            </div>
+          ) : null}
+          {updateStatus.state === "up-to-date" ? (
+            <p className="text-sm text-good">You are on the latest version (v{APP_VERSION}).</p>
+          ) : null}
+          {updateStatus.state === "installing" ? (
+            <p className="text-sm text-muted">{updateStatus.progress}</p>
+          ) : null}
+          {updateStatus.state === "unavailable" ? (
+            <p className="text-sm text-muted">{updateStatus.message}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {activeCategory === "reset" ? (
+        <section className="flex flex-col gap-3 rounded-2xl border border-bad bg-bad-soft p-4">
+          <h2 className="text-base font-medium text-bad">Factory wipe</h2>
+          <p className="text-sm text-ink">
+            Erases every deck, question, score, and name on this device. This cannot be undone.
+          </p>
+          {armed ? (
+            <div className="flex flex-col gap-3">
+              <label className="text-sm font-medium text-ink" htmlFor="wipe-phrase">
+                Type WIPE
+              </label>
+              <input
+                id="wipe-phrase"
+                value={phrase}
+                onChange={(event) => setPhrase(event.target.value)}
+                className={fieldClass}
+                autoComplete="off"
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="danger"
+                  disabled={wiping || phrase.trim().toUpperCase() !== "WIPE"}
+                  onClick={() => void wipe()}
+                >
+                  {wiping ? "Wiping…" : "Erase everything"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setArmed(false);
+                    setPhrase("");
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button variant="danger" className="self-start" onClick={() => setArmed(true)}>
+              Factory wipe
+            </Button>
+          )}
+        </section>
+      ) : null}
+
+      {modal}
     </div>
   );
 }
 
-async function extractFileSafe(file: File) {
-  return extractString(file.name, await file.text());
+function SwitchRow({
+  title,
+  description,
+  checked,
+  onToggle,
+}: {
+  title: string;
+  description: string;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onToggle}
+      className="flex min-h-14 items-center justify-between gap-4 rounded-2xl border border-line bg-sheet px-4 py-3 text-left"
+    >
+      <span>
+        <span className="block text-sm font-medium text-ink">{title}</span>
+        <span className="text-xs text-muted">{description}</span>
+      </span>
+      <span className={`relative h-7 w-12 shrink-0 rounded-full ${checked ? "bg-accent" : "bg-line"}`}>
+        <span className={`absolute top-1 size-5 rounded-full bg-sheet ${checked ? "left-6" : "left-1"}`} />
+      </span>
+    </button>
+  );
+}
+
+async function extractFileSafe(file: File): Promise<{ name: string; text: string }> {
+  const name = file.name || "backup.json";
+  const text = await file.text();
+  if (!text.trim()) throw new Error("That file is empty.");
+  const extracted = extractString(name, text);
+  return { name: extracted.name, text: extracted.text };
 }

@@ -1,4 +1,5 @@
-import type { Attempt, Deck, Question, QuestionMode, QuestionType, Section, Settings, ThemeColors, ThemePresetId } from "@/lib/study/types";
+import type { Attempt, Deck, FontPresetId, Profile, Question, QuestionMode, QuestionType, Section, Settings, ThemeColors, ThemePresetId } from "@/lib/study/types";
+import { isValidImageDataUrl } from "@/lib/study/images";
 import { defaultSettings, defaultThemeColors, MAX_QUESTIONS, MAX_SECTIONS, QUIZ_LENGTHS } from "@/lib/study/types";
 import { HEX_RE } from "@/lib/study/themes";
 
@@ -193,7 +194,8 @@ export function toAttempt(input: unknown): Attempt | null {
   };
 }
 
-const VALID_PRESETS = new Set<ThemePresetId>(["hearth", "hof", "dottore", "sage", "midnight", "custom"]);
+const VALID_PRESETS = new Set<ThemePresetId>(["mono", "hearth", "hof", "dottore", "sage", "midnight", "custom"]);
+const VALID_FONTS = new Set<FontPresetId>(["system", "editorial", "modern", "classic", "mono", "warm"]);
 const VALID_MODES = new Set<QuestionMode>(["mcq-tf", "all", "mcq", "tf", "short"]);
 
 function hexOr(value: unknown, fallback: string): string {
@@ -220,10 +222,14 @@ export function toSettings(input: unknown): Settings {
     count === 0 || QUIZ_LENGTHS.includes(count as (typeof QUIZ_LENGTHS)[number])
       ? count
       : defaultSettings.count;
-  const presetRaw = typeof row.themePreset === "string" ? row.themePreset : "hearth";
+  const presetRaw = typeof row.themePreset === "string" ? row.themePreset : defaultSettings.themePreset;
   const themePreset: ThemePresetId = VALID_PRESETS.has(presetRaw as ThemePresetId)
     ? (presetRaw as ThemePresetId)
-    : "hearth";
+    : defaultSettings.themePreset;
+  const fontRaw = typeof row.fontPreset === "string" ? row.fontPreset : defaultSettings.fontPreset;
+  const fontPreset: FontPresetId = VALID_FONTS.has(fontRaw as FontPresetId)
+    ? (fontRaw as FontPresetId)
+    : defaultSettings.fontPreset;
   const legacyIncludeId = typeof row.includeIdentification === "boolean" ? row.includeIdentification : false;
   const modeRaw = typeof row.questionMode === "string" ? row.questionMode : "";
   const questionMode: QuestionMode = VALID_MODES.has(modeRaw as QuestionMode)
@@ -231,16 +237,54 @@ export function toSettings(input: unknown): Settings {
     : legacyIncludeId
       ? "all"
       : defaultSettings.questionMode;
+  const legacyYou = clip(row.you, 32);
+  const legacyPartner = clip(row.partner, 32);
+  const legacySeat = row.seat === "partner" ? "partner" : "you";
+
+  let profiles: Profile[] = [];
+  if (Array.isArray(row.profiles)) {
+    const seen = new Set<string>();
+    for (const item of row.profiles) {
+      const p = rec(item);
+      if (!p) continue;
+      const name = clip(p.name, 32);
+      if (!name) continue;
+      const id = clip(p.id, 64) || newId("prof");
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const avatar = isValidImageDataUrl(p.avatar) ? p.avatar : undefined;
+      profiles.push({ id, name, avatar });
+      if (profiles.length >= 12) break;
+    }
+  } else if (legacyYou || legacyPartner) {
+    // Migrate older backups that used preset you/partner fields.
+    if (legacyYou) profiles.push({ id: "you", name: legacyYou });
+    if (legacyPartner) profiles.push({ id: "partner", name: legacyPartner });
+  }
+
+  const rawActiveId = clip(row.activeProfileId, 64);
+  const activeProfileId =
+    profiles.some((p) => p.id === rawActiveId)
+      ? rawActiveId
+      : profiles.some((p) => p.id === legacySeat)
+        ? legacySeat
+        : (profiles[0]?.id ?? "");
+
   return {
-    you: clip(row.you, 32) || defaultSettings.you,
-    partner: clip(row.partner, 32) || defaultSettings.partner,
-    seat: row.seat === "partner" ? "partner" : "you",
+    you: legacyYou,
+    partner: legacyPartner,
+    seat: legacySeat,
+    profiles,
+    activeProfileId,
+    customLogo: isValidImageDataUrl(row.customLogo) ? row.customLogo : undefined,
     reveal: typeof row.reveal === "boolean" ? row.reveal : true,
     count: validCount,
     questionMode,
     includeIdentification: questionMode === "all" || questionMode === "short",
     folders: [...new Set(strings(row.folders, 24, 40))],
     themePreset,
+    fontPreset,
+    sidebarAutoHide: typeof row.sidebarAutoHide === "boolean" ? row.sidebarAutoHide : defaultSettings.sidebarAutoHide,
     customColors: toThemeColors(row.customColors),
   };
 }
