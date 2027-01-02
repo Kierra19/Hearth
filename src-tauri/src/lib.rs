@@ -104,6 +104,7 @@ async fn check_github_release() -> Result<Option<ReleaseInfo>, String> {
 
 #[tauri::command]
 async fn download_and_launch_update(
+    app: tauri::AppHandle,
     download_url: String,
     asset_name: String,
 ) -> Result<String, String> {
@@ -137,9 +138,45 @@ async fn download_and_launch_update(
     std::fs::write(&dest, &bytes)
         .map_err(|e| format!("Failed saving installer to temp folder: {e}"))?;
 
-    std::process::Command::new(&dest)
-        .spawn()
-        .map_err(|e| format!("Saved installer but could not launch it: {e}"))?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Could not determine current app path: {e}"))?;
+        let dest_ps = dest.to_string_lossy().replace('\'', "''");
+        let exe_ps = current_exe.to_string_lossy().replace('\'', "''");
+
+        // Wait briefly for Hearth to close, install silently (/S skips wizard and data wipe),
+        // relaunch the updated app, and delete the temporary installer.
+        let ps_script = format!(
+            "Start-Sleep -Milliseconds 1200;              Start-Process -FilePath '{dest_ps}' -ArgumentList '/S' -Wait;              if (Test-Path '{exe_ps}') {{ Start-Process -FilePath '{exe_ps}' }};              Remove-Item -LiteralPath '{dest_ps}' -Force -ErrorAction SilentlyContinue"
+        );
+
+        std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_script,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Could not start silent updater: {e}"))?;
+
+        app.exit(0);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        std::process::Command::new(&dest)
+            .spawn()
+            .map_err(|e| format!("Saved installer but could not launch it: {e}"))?;
+    }
 
     Ok(dest.display().to_string())
 }

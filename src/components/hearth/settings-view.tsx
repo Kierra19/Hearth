@@ -883,7 +883,7 @@ export function SettingsView() {
                 setModalState({
                   mode: "preview",
                   update: {
-                    version: "1.0.4",
+                    version: "1.0.5",
                     date: APP_RELEASE_DATE,
                     notes: PREVIEW_UPDATE_NOTES,
                     sections: parseReleaseNotes(PREVIEW_UPDATE_NOTES),

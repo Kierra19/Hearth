@@ -1,5 +1,5 @@
-export const APP_VERSION = "1.0.3";
-export const APP_RELEASE_DATE = "2027-01-01";
+export const APP_VERSION = "1.0.4";
+export const APP_RELEASE_DATE = "2027-01-02";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
 const UPDATE_LOG_KEY = "hearth:update-log";
@@ -39,6 +39,15 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Silent in-app auto-updater on Windows: downloads, installs silently (/S) with no wizard pop-up, cleans up the temp installer, and reopens Hearth automatically
+
+### Changed
+- Version bumped to v1.0.4
+
+### Fixed
+- Skips manual setup clicks during future updates while keeping saved decks, profiles, and settings intact`;
+
+export const V1_0_3_RELEASE_NOTES = `### Added
 - Offline font pairing selector (System Segoe UI, Editorial, Clean Sans, Classic Serif, Monospace, and optional Rounded)
 - Auto-hiding hover-reveal sidebar on desktop with a quick Pin toggle
 - Android-style categorized Settings hub with live search and clean drill-down screens
@@ -85,7 +94,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.3", date: "2027-01-01", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.4", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.3", date: "2027-01-01", notes: V1_0_3_RELEASE_NOTES },
   { version: "1.0.1", date: "2027-01-01", notes: V1_0_1_RELEASE_NOTES },
   { version: "1.0.0", date: "2027-01-01", notes: V1_0_0_RELEASE_NOTES },
 ];
@@ -384,7 +394,7 @@ export async function installPendingUpdate(
       clearSkippedVersion();
       return {
         ok: true,
-        message: `Launched ${target.assetName}. Close Hearth if the installer asks while updating.`,
+        message: `Installing ${target.assetName} silently — Hearth will close and reopen automatically.`,
       };
     }
 
