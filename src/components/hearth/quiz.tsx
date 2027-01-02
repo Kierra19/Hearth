@@ -8,7 +8,7 @@ import { useStudy } from "@/components/hearth/study-context";
 import { Button, fieldClass } from "@/components/hearth/ui";
 
 type Item = { deckId: string; deckTitle: string; question: Question };
-type Phase = "pick" | "ask" | "reveal" | "done";
+type Phase = "pick" | "ask" | "reveal" | "done" | "flashcards";
 type Mode = "set" | "due" | "flagged";
 
 const PAUSED_QUIZ_KEY = "hearth:paused-quiz";
@@ -216,6 +216,10 @@ export function Quiz() {
   const [startedAt, setStartedAt] = useState(0);
   const [saved, setSaved] = useState(false);
   const [pausedQuiz, setPausedQuiz] = useState<PausedQuiz | null>(() => loadPausedQuiz());
+  const [flashQueue, setFlashQueue] = useState<Item[]>([]);
+  const [flashFlipped, setFlashFlipped] = useState(false);
+  const [flashMastered, setFlashMastered] = useState(0);
+  const [flashTotal, setFlashTotal] = useState(0);
 
   useEffect(() => {
     return () => study.setLocked(false);
@@ -227,9 +231,29 @@ export function Quiz() {
     if (preset.deckId) setSource(preset.deckId);
     if (preset.mode) setMode(preset.mode);
     setTopicFilter(preset.topic ?? "__all__");
+    if (preset.format === "flashcards") {
+      const targetDeck = preset.deckId && preset.deckId !== "all"
+        ? study.decks.filter((d) => d.id === preset.deckId)
+        : study.decks;
+      const cards = shuffle(
+        targetDeck.flatMap((d) =>
+          d.questions.map((question) => ({ deckId: d.id, deckTitle: d.title, question })),
+        ),
+      );
+      if (cards.length > 0) {
+        setFlashQueue(cards);
+        setFlashFlipped(false);
+        setFlashMastered(0);
+        setFlashTotal(cards.length);
+        study.setLocked(false);
+        setPhase("flashcards");
+        study.clearQuizPreset();
+        return;
+      }
+    }
     setPhase("pick");
     study.clearQuizPreset();
-  }, [study.quizPreset, study.clearQuizPreset]);
+  }, [study.quizPreset, study.clearQuizPreset, study.decks, study.setLocked]);
 
   useEffect(() => {
     if ((phase === "ask" || phase === "reveal") && items.length > 0) {
@@ -322,6 +346,29 @@ export function Quiz() {
     setSaved(false);
     study.setLocked(true);
     setPhase("ask");
+  }
+
+  function startFlashcards() {
+    if (pool.length === 0) return;
+    const cards = shuffle(pool).slice(0, count === 0 ? pool.length : Math.min(count, pool.length));
+    setFlashQueue(cards);
+    setFlashFlipped(false);
+    setFlashMastered(0);
+    setFlashTotal(cards.length);
+    study.setLocked(false);
+    setPhase("flashcards");
+  }
+
+  function rateFlashcard(gotIt: boolean) {
+    const [head, ...rest] = flashQueue;
+    if (!head) return;
+    if (gotIt) {
+      setFlashMastered((value) => value + 1);
+      setFlashQueue(rest);
+    } else {
+      setFlashQueue([...rest, head]);
+    }
+    setFlashFlipped(false);
   }
 
   function begin() {
@@ -439,6 +486,29 @@ export function Quiz() {
   }
 
   useEffect(() => {
+    if (phase === "flashcards") {
+      function onFlashKey(event: KeyboardEvent) {
+        const target = event.target;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+        const head = flashQueue[0];
+        if (!head) return;
+        if (event.key === " " || event.key === "Enter") {
+          event.preventDefault();
+          setFlashFlipped((f) => !f);
+        } else if (event.key.toLowerCase() === "f") {
+          event.preventDefault();
+          study.toggleFlag(head.question.id);
+        } else if (flashFlipped && event.key === "1") {
+          event.preventDefault();
+          rateFlashcard(false);
+        } else if (flashFlipped && event.key === "2") {
+          event.preventDefault();
+          rateFlashcard(true);
+        }
+      }
+      window.addEventListener("keydown", onFlashKey);
+      return () => window.removeEventListener("keydown", onFlashKey);
+    }
     if (phase !== "ask" && phase !== "reveal") return;
     function onKey(event: KeyboardEvent) {
       const target = event.target;
@@ -642,17 +712,22 @@ export function Quiz() {
               : `${activeModeInfo.hint} · ${typedBase.length} matching`}
           </span>
         </label>
-        <Button onClick={begin} disabled={pool.length === 0}>
-          {pool.length === 0
-            ? mode === "due"
-              ? "Nothing due yet"
-              : mode === "flagged"
-                ? "No flagged questions yet"
-                : hiddenCount > 0
-                  ? "No questions match this type — pick another"
-                  : "This source has no questions"
-            : `Start round (${Math.min(count === 0 ? pool.length : count, pool.length)})`}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={begin} disabled={pool.length === 0} className="flex-1">
+            {pool.length === 0
+              ? mode === "due"
+                ? "Nothing due yet"
+                : mode === "flagged"
+                  ? "No flagged questions yet"
+                  : hiddenCount > 0
+                    ? "No questions match this type — pick another"
+                    : "This source has no questions"
+              : `Start round (${Math.min(count === 0 ? pool.length : count, pool.length)})`}
+          </Button>
+          <Button variant="ghost" disabled={pool.length === 0} onClick={startFlashcards}>
+            Flashcards
+          </Button>
+        </div>
         {pool.length > 0 && count !== 0 && pool.length > count ? (
           <p className="-mt-3 text-center text-xs text-muted">
             {unseenCount > 0
@@ -662,6 +737,94 @@ export function Quiz() {
         ) : null}
         </div>
         </div>
+      </div>
+    );
+  }
+
+  if (phase === "flashcards") {
+    const head = flashQueue[0];
+    if (!head) {
+      return (
+        <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
+          <p className="text-sm font-medium text-muted">Flashcards complete</p>
+          <h1 className="font-serif text-4xl text-ink">
+            All {flashTotal} card{flashTotal === 1 ? "" : "s"} cleared.
+          </h1>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={startFlashcards}>Flip again</Button>
+            <Button variant="ghost" onClick={() => setPhase("pick")}>
+              Back to quiz setup
+            </Button>
+          </div>
+        </div>
+      );
+    }
+    const isCardFlagged = flaggedSet.has(head.question.id);
+    const pct = flashTotal > 0 ? (flashMastered / flashTotal) * 100 : 0;
+    return (
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm tabular-nums text-muted">
+            {flashMastered} / {flashTotal} got it · {flashQueue.length} left
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => study.toggleFlag(head.question.id)}
+              aria-pressed={isCardFlagged}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${
+                isCardFlagged
+                  ? "border-accent bg-accent text-accent-ink"
+                  : "border-line bg-sheet text-muted hover:text-ink"
+              }`}
+            >
+              <Flag className="size-3.5" aria-hidden="true" />
+              {isCardFlagged ? "Flagged" : "Flag"}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 px-2 text-sm text-muted hover:text-ink"
+              onClick={() => setPhase("pick")}
+            >
+              Exit
+            </button>
+          </div>
+        </div>
+        <div className="h-1 overflow-hidden rounded-full bg-line">
+          <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
+        </div>
+        <button
+          type="button"
+          onClick={() => setFlashFlipped((f) => !f)}
+          className="flex min-h-[260px] w-full flex-col items-start justify-center gap-4 rounded-3xl border border-line bg-sheet p-8 text-left transition hover:border-accent"
+        >
+          <p className="text-xs font-medium uppercase tracking-wide text-accent">
+            {flashFlipped ? "Answer" : `${head.deckTitle} · ${head.question.topic}`}
+          </p>
+          {flashFlipped ? (
+            <>
+              <p className="font-serif text-3xl text-ink">{head.question.answer}</p>
+              {head.question.explanation ? (
+                <p className="text-sm text-muted">{head.question.explanation}</p>
+              ) : null}
+            </>
+          ) : (
+            <p className="font-serif text-3xl text-ink">{head.question.prompt}</p>
+          )}
+          <span className="mt-auto text-xs text-muted">
+            {flashFlipped ? "Click or press Space to flip back." : "Click or press Space to reveal the answer."}
+          </span>
+        </button>
+        {flashFlipped ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="ghost" onClick={() => rateFlashcard(false)}>
+              Again (1)
+            </Button>
+            <Button onClick={() => rateFlashcard(true)}>Got it (2)</Button>
+          </div>
+        ) : (
+          <Button onClick={() => setFlashFlipped(true)}>Show answer</Button>
+        )}
       </div>
     );
   }

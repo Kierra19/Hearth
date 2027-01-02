@@ -30,6 +30,7 @@ export type QuizPreset = {
   deckId?: string;
   topic?: string;
   mode?: "set" | "due" | "flagged";
+  format?: "quiz" | "flashcards";
 };
 
 type UndoDeleteState = {
@@ -72,6 +73,9 @@ type StudyApi = {
   undoDeckDelete: () => void;
   dismissUndoDelete: () => void;
   toggleFlag: (questionId: string) => void;
+  toggleSectionRead: (sectionId: string) => void;
+  updateDeck: (deck: Deck) => Promise<void>;
+  mergeDecks: (deckIds: string[], title: string) => Promise<void>;
   quizPreset: QuizPreset | null;
   launchQuiz: (preset: QuizPreset) => void;
   clearQuizPreset: () => void;
@@ -468,6 +472,73 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const toggleSectionRead = useCallback((sectionId: string) => {
+    setSettings((current) => {
+      const list = current.readSectionIds ?? [];
+      const exists = list.includes(sectionId);
+      const readSectionIds = exists
+        ? list.filter((id) => id !== sectionId)
+        : [sectionId, ...list].slice(0, 500);
+      const next = { ...current, readSectionIds };
+      void saveSettings(next).catch(() => setNotice("Could not save section progress."));
+      return next;
+    });
+  }, []);
+
+  const updateDeck = useCallback(async (updated: Deck) => {
+    const next: Deck = { ...updated, updatedAt: Date.now() };
+    await saveDeck(next);
+    setDecks((current) =>
+      current.map((deck) => (deck.id === next.id ? next : deck)).sort((a, b) => b.updatedAt - a.updatedAt),
+    );
+  }, []);
+
+  const mergeDecks = useCallback(
+    async (deckIds: string[], rawTitle: string) => {
+      const chosen = decks.filter((deck) => deckIds.includes(deck.id));
+      if (chosen.length < 2) {
+        setNotice("Pick at least 2 decks to merge.");
+        return;
+      }
+      const title = clip(rawTitle, 80) || `${chosen[0]!.title} + ${chosen.length - 1} more`;
+      const seenPrompts = new Set<string>();
+      const questions: Question[] = [];
+      for (const deck of chosen) {
+        for (const q of deck.questions) {
+          const key = q.prompt.trim().toLowerCase();
+          if (seenPrompts.has(key)) continue;
+          seenPrompts.add(key);
+          questions.push({ ...q, id: freshId() });
+        }
+      }
+      const sections: Section[] = chosen.flatMap((deck) =>
+        deck.sections.map((section) => ({
+          ...section,
+          id: freshId(),
+          heading: chosen.length > 1 ? `${deck.title}: ${section.heading}`.slice(0, 80) : section.heading,
+        })),
+      );
+      const now = Date.now();
+      const merged: Deck = {
+        id: freshId(),
+        title,
+        subject: chosen[0]!.subject || "Merged",
+        overview: `Merged from ${chosen.map((d) => d.title).join(", ")}.`.slice(0, 800),
+        sourceName: `Merged (${chosen.length} decks)`,
+        createdAt: now,
+        updatedAt: now,
+        sections: sections.slice(0, MAX_SECTIONS),
+        questions: questions.slice(0, MAX_QUESTIONS),
+      };
+      await saveDeck(merged);
+      setDecks((current) => [merged, ...current]);
+      setActiveId(merged.id);
+      setViewState("read");
+      setNotice(`Merged ${chosen.length} decks into “${merged.title}” (${merged.questions.length} questions).`);
+    },
+    [decks],
+  );
+
   const launchQuiz = useCallback((preset: QuizPreset) => {
     if (preset.deckId && preset.deckId !== "all") {
       setActiveId(preset.deckId);
@@ -551,6 +622,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       undoDeckDelete,
       dismissUndoDelete,
       toggleFlag,
+      toggleSectionRead,
+      updateDeck,
+      mergeDecks,
       quizPreset,
       launchQuiz,
       clearQuizPreset,
@@ -589,6 +663,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       undoDeckDelete,
       dismissUndoDelete,
       toggleFlag,
+      toggleSectionRead,
+      updateDeck,
+      mergeDecks,
       quizPreset,
       launchQuiz,
       clearQuizPreset,

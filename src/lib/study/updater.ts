@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.6";
+export const APP_VERSION = "1.0.7";
 export const APP_RELEASE_DATE = "2027-01-02";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
@@ -39,6 +39,19 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Reader search bar to filter reviewer sections and Question bank items by keyword or topic
+- Scroll-spy active heading highlight and section "Mark done" checkmarks in the sticky Contents rail
+- In-app deck and question editor inside the Reader (edit title/subject, edit or delete questions, or add new questions manually)
+- Flashcard study mode reusing your deck questions (Space to flip, 1 = Again, 2 = Got it)
+- Merge decks tool on the Desk to combine 2+ decks into one deduplicated master deck
+
+### Changed
+- Version bumped to v1.0.7
+
+### Fixed
+- Keeps reviewer progress checkmarks local and separate from exported deck JSONs`;
+
+export const V1_0_6_RELEASE_NOTES = `### Added
 - Flag / bookmark questions during a quiz (F key or Flag button) and on results, plus a Flagged only pool filter
 - Topic filter chips in Quiz setup so you can drill a single topic without running the whole deck
 - Click any row in Scores → Topics slipping to jump straight into a targeted quiz for that topic
@@ -121,7 +134,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.6", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.7", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.6", date: "2027-01-02", notes: V1_0_6_RELEASE_NOTES },
   { version: "1.0.5", date: "2027-01-02", notes: V1_0_5_RELEASE_NOTES },
   { version: "1.0.4", date: "2027-01-02", notes: V1_0_4_RELEASE_NOTES },
   { version: "1.0.3", date: "2027-01-01", notes: V1_0_3_RELEASE_NOTES },

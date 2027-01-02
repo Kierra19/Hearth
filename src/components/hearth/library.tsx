@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Download, FileText, Folder, FolderPlus, Search, Upload, X } from "lucide-react";
+import { Download, FileText, Folder, FolderPlus, Merge, Search, Upload, X } from "lucide-react";
 import { deckJson, downloadText, slug } from "@/lib/study/export-html";
 import { parseImport } from "@/lib/study/import";
 import { dueQuestionIds } from "@/lib/study/due";
@@ -21,6 +21,9 @@ export function Library() {
   const [newFolderName, setNewFolderName] = useState("");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<"recent" | "name" | "due" | "questions">("recent");
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeIds, setMergeIds] = useState<string[]>([]);
+  const [mergeTitle, setMergeTitle] = useState("");
 
   const allFolders = [
     ...new Set([
@@ -395,7 +398,78 @@ export function Library() {
                 <option value="due">Sort: Most due</option>
                 <option value="questions">Sort: Most questions</option>
               </select>
+              {study.decks.length >= 2 ? (
+                <Button
+                  variant={mergeOpen ? "primary" : "ghost"}
+                  onClick={() => {
+                    setMergeOpen((open) => !open);
+                    setMergeIds([]);
+                    setMergeTitle("");
+                  }}
+                >
+                  <Merge className="size-4" aria-hidden="true" />
+                  Merge decks
+                </Button>
+              ) : null}
             </div>
+          ) : null}
+          {mergeOpen ? (
+            <form
+              className="flex flex-col gap-3 rounded-2xl border border-accent bg-sheet p-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void study.mergeDecks(mergeIds, mergeTitle).then(() => {
+                  setMergeOpen(false);
+                  setMergeIds([]);
+                  setMergeTitle("");
+                });
+              }}
+            >
+              <div>
+                <p className="text-sm font-medium text-ink">Combine decks into a new master deck</p>
+                <p className="text-xs text-muted">Originals stay untouched. Duplicate question prompts are skipped automatically.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {study.decks.map((deck) => {
+                  const picked = mergeIds.includes(deck.id);
+                  return (
+                    <button
+                      key={deck.id}
+                      type="button"
+                      aria-pressed={picked}
+                      onClick={() =>
+                        setMergeIds((current) =>
+                          picked ? current.filter((id) => id !== deck.id) : [...current, deck.id],
+                        )
+                      }
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm ${
+                        picked
+                          ? "border-accent bg-accent text-accent-ink"
+                          : "border-line bg-paper text-ink hover:border-accent"
+                      }`}
+                    >
+                      {deck.title} ({deck.questions.length})
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={mergeTitle}
+                  onChange={(event) => setMergeTitle(event.target.value)}
+                  maxLength={80}
+                  placeholder="New merged deck title (optional)"
+                  aria-label="Merged deck title"
+                  className={`${fieldClass} min-w-[220px] flex-1`}
+                />
+                <Button type="submit" disabled={mergeIds.length < 2}>
+                  Merge ({mergeIds.length})
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setMergeOpen(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
           ) : null}
           {visibleDecks.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-line bg-sheet px-4 py-6 text-sm text-muted">

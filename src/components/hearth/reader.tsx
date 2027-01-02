@@ -1,12 +1,126 @@
-import { Download, Plus, Share2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  CheckCircle2,
+  Circle,
+  Download,
+  Layers,
+  Pencil,
+  Plus,
+  Search,
+  Share2,
+  Trash2,
+  X,
+} from "lucide-react";
 import { deckJson, downloadText, reviewerHtml, slug } from "@/lib/study/export-html";
+import type { Question, QuestionType } from "@/lib/study/types";
 import { MAX_QUESTIONS } from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
-import { Button } from "@/components/hearth/ui";
+import { Button, fieldClass } from "@/components/hearth/ui";
+
+function makeQuestionId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+type QuestionDraft = {
+  id?: string;
+  type: QuestionType;
+  topic: string;
+  prompt: string;
+  choicesText: string;
+  answer: string;
+  explanation: string;
+};
+
+function draftFromQuestion(q: Question): QuestionDraft {
+  return {
+    id: q.id,
+    type: q.type,
+    topic: q.topic,
+    prompt: q.prompt,
+    choicesText: q.type === "mcq" ? q.choices.join("\n") : "",
+    answer: q.answer,
+    explanation: q.explanation,
+  };
+}
+
+function emptyDraft(): QuestionDraft {
+  return {
+    type: "mcq",
+    topic: "General",
+    prompt: "",
+    choicesText: "",
+    answer: "",
+    explanation: "",
+  };
+}
 
 export function Reader() {
   const study = useStudy();
   const deck = study.active;
+
+  const [query, setQuery] = useState("");
+  const [activeSectionId, setActiveSectionId] = useState<string>("");
+  const [editingHeader, setEditingHeader] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [subjectDraft, setSubjectDraft] = useState("");
+  const [editingQuestion, setEditingQuestion] = useState<QuestionDraft | null>(null);
+  const [addingQuestion, setAddingQuestion] = useState<QuestionDraft | null>(null);
+  const [editorError, setEditorError] = useState<string | null>(null);
+
+  const readSet = useMemo(
+    () => new Set(study.settings.readSectionIds ?? []),
+    [study.settings.readSectionIds],
+  );
+
+  // Scroll-spy for the sticky Contents rail
+  useEffect(() => {
+    if (!deck || deck.sections.length === 0) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        const top = visible[0]?.target.id.replace(/^sec-/, "");
+        if (top) setActiveSectionId(top);
+      },
+      { rootMargin: "-15% 0px -65% 0px", threshold: [0, 0.25, 0.6] },
+    );
+    for (const section of deck.sections) {
+      const el = document.getElementById(`sec-${section.id}`);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [deck?.id, deck?.sections.length]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const visibleSections = useMemo(() => {
+    if (!deck) return [];
+    if (!normalizedQuery) return deck.sections;
+    return deck.sections.filter(
+      (section) =>
+        section.heading.toLowerCase().includes(normalizedQuery) ||
+        section.summary.toLowerCase().includes(normalizedQuery) ||
+        section.remember.toLowerCase().includes(normalizedQuery) ||
+        section.points.some((p) => p.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [deck, normalizedQuery]);
+
+  const visibleQuestions = useMemo(() => {
+    if (!deck) return [];
+    if (!normalizedQuery) return deck.questions;
+    return deck.questions.filter(
+      (q) =>
+        q.topic.toLowerCase().includes(normalizedQuery) ||
+        q.prompt.toLowerCase().includes(normalizedQuery) ||
+        q.answer.toLowerCase().includes(normalizedQuery) ||
+        q.explanation.toLowerCase().includes(normalizedQuery) ||
+        q.choices.some((c) => c.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [deck, normalizedQuery]);
 
   if (!deck) {
     return (
@@ -20,139 +134,590 @@ export function Reader() {
     );
   }
 
+  const readCount = deck.sections.filter((s) => readSet.has(s.id)).length;
+
+  async function saveHeader() {
+    if (!deck) return;
+    const title = titleDraft.trim().slice(0, 80) || deck.title;
+    const subject = subjectDraft.trim().slice(0, 40) || deck.subject;
+    await study.updateDeck({ ...deck, title, subject });
+    setEditingHeader(false);
+    study.setNotice("Updated deck details.");
+  }
+
+  function buildQuestionFromDraft(draft: QuestionDraft): Question | string {
+    const prompt = draft.prompt.trim().slice(0, 400);
+    if (prompt.length < 4) return "Question prompt needs at least 4 characters.";
+    const topic = draft.topic.trim().slice(0, 40) || "General";
+    const explanation = draft.explanation.trim().slice(0, 400);
+
+    if (draft.type === "tf") {
+      const answer = draft.answer === "False" ? "False" : "True";
+      return {
+        id: draft.id ?? makeQuestionId(),
+        type: "tf",
+        topic,
+        prompt,
+        choices: ["True", "False"],
+        answer,
+        explanation,
+      };
+    }
+
+    if (draft.type === "short") {
+      const answer = draft.answer.trim().slice(0, 240);
+      if (!answer) return "Enter the expected answer.";
+      return {
+        id: draft.id ?? makeQuestionId(),
+        type: "short",
+        topic,
+        prompt,
+        choices: [],
+        answer,
+        explanation,
+      };
+    }
+
+    const choices = draft.choicesText
+      .split(/\r?\n/)
+      .map((line) => line.trim().slice(0, 180))
+      .filter(Boolean)
+      .slice(0, 6);
+    if (choices.length < 2) return "Enter at least 2 choices (one per line).";
+    const answerRaw = draft.answer.trim();
+    const matched = choices.find((c) => c.toLowerCase() === answerRaw.toLowerCase());
+    if (!matched) return "Correct answer must match one of the choices above.";
+    return {
+      id: draft.id ?? makeQuestionId(),
+      type: "mcq",
+      topic,
+      prompt,
+      choices,
+      answer: matched,
+      explanation,
+    };
+  }
+
+  async function saveEditedQuestion() {
+    if (!deck || !editingQuestion) return;
+    const built = buildQuestionFromDraft(editingQuestion);
+    if (typeof built === "string") {
+      setEditorError(built);
+      return;
+    }
+    setEditorError(null);
+    const nextQuestions = deck.questions.map((q) => (q.id === built.id ? built : q));
+    await study.updateDeck({ ...deck, questions: nextQuestions });
+    setEditingQuestion(null);
+    study.setNotice("Saved question edit.");
+  }
+
+  async function saveNewQuestion() {
+    if (!deck || !addingQuestion) return;
+    if (deck.questions.length >= MAX_QUESTIONS) {
+      setEditorError(`This deck is full (${MAX_QUESTIONS} questions).`);
+      return;
+    }
+    const built = buildQuestionFromDraft(addingQuestion);
+    if (typeof built === "string") {
+      setEditorError(built);
+      return;
+    }
+    setEditorError(null);
+    await study.updateDeck({ ...deck, questions: [...deck.questions, built] });
+    setAddingQuestion(null);
+    study.setNotice("Added new question.");
+  }
+
+  async function removeQuestion(id: string) {
+    if (!deck) return;
+    await study.updateDeck({ ...deck, questions: deck.questions.filter((q) => q.id !== id) });
+    if (editingQuestion?.id === id) setEditingQuestion(null);
+    study.setNotice("Removed question from this deck.");
+  }
+
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-8 lg:grid-cols-[minmax(0,1fr)_240px]">
+    <div className="mx-auto grid w-full max-w-6xl gap-8 lg:grid-cols-[minmax(0,1fr)_250px]">
       <article className="flex min-w-0 flex-col gap-8">
-      <header className="flex flex-col gap-3">
-        <p className="text-sm font-medium text-muted">{deck.subject}</p>
-        <h1 className="font-serif text-4xl text-ink md:text-5xl">{deck.title}</h1>
-        <p className="text-lg text-ink">{deck.overview}</p>
-        <p className="text-sm text-muted">From {deck.sourceName}. Saved offline on this device.</p>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => study.openDeck(deck.id, "quiz")}>Quiz this</Button>
-          <Button
-            variant="ghost"
-            disabled={Boolean(study.busy) || deck.questions.length >= MAX_QUESTIONS}
-            onClick={() => void study.addQuestions(deck.id)}
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            {study.busy ? "Building…" : "More questions"}
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              const filename = `${slug(deck.title)}.json`;
-              void downloadText(filename, deckJson(deck), "application/json")
-                .then((outcome) => {
-                  if (outcome === "saved") study.setNotice(`Saved ${filename}.`);
-                })
-                .catch(() => study.setNotice("Could not save that deck JSON."));
-            }}
-          >
-            <Share2 className="size-4" aria-hidden="true" />
-            Export deck JSON
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              const filename = `${slug(deck.title)}-reviewer.html`;
-              void downloadText(filename, reviewerHtml(deck), "text/html")
-                .then((outcome) => {
-                  if (outcome === "saved") study.setNotice(`Saved ${filename}.`);
-                })
-                .catch(() => study.setNotice("Could not save that HTML reviewer."));
-            }}
-          >
-            <Download className="size-4" aria-hidden="true" />
-            Download HTML reviewer
-          </Button>
-        </div>
-      </header>
-
-      <div className="flex flex-col gap-6">
-        {deck.sections.map((section) => (
-          <section id={`sec-${section.id}`} key={section.id} className="flex flex-col gap-3 border-t border-line pt-5 scroll-mt-6">
-            <h2 className="font-serif text-3xl text-ink">{section.heading}</h2>
-            {section.summary ? <p className="text-base text-ink">{section.summary}</p> : null}
-            {section.points.length > 0 ? (
-              <ul className="flex flex-col gap-2">
-                {section.points.map((point, index) => (
-                  <li key={`${section.id}-${index}`} className="flex gap-3 text-base">
-                    <span
-                      className="mt-2 size-1.5 shrink-0 rounded-full bg-accent"
-                      aria-hidden="true"
-                    />
-                    <span>{point}</span>
-                  </li>
-                ))}
-              </ul>
+        <header className="flex flex-col gap-3">
+          {editingHeader ? (
+            <form
+              className="flex flex-col gap-3 rounded-2xl border border-accent bg-sheet p-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveHeader();
+              }}
+            >
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+                Subject
+                <input
+                  value={subjectDraft}
+                  onChange={(event) => setSubjectDraft(event.target.value)}
+                  maxLength={40}
+                  className={fieldClass}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+                Title
+                <input
+                  value={titleDraft}
+                  onChange={(event) => setTitleDraft(event.target.value)}
+                  maxLength={80}
+                  className={fieldClass}
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit">
+                  <Check className="size-4" aria-hidden="true" />
+                  Save details
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setEditingHeader(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-medium text-muted">{deck.subject}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleDraft(deck.title);
+                    setSubjectDraft(deck.subject);
+                    setEditingHeader(true);
+                  }}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-sheet px-3 text-xs text-muted hover:border-accent hover:text-ink"
+                >
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                  Edit title
+                </button>
+              </div>
+              <h1 className="font-serif text-4xl text-ink md:text-5xl">{deck.title}</h1>
+            </>
+          )}
+          <p className="text-lg text-ink">{deck.overview}</p>
+          <p className="text-sm text-muted">From {deck.sourceName}. Saved offline on this device.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => study.openDeck(deck.id, "quiz")}>Quiz this</Button>
+            <Button
+              variant="ghost"
+              disabled={deck.questions.length === 0}
+              onClick={() =>
+                study.launchQuiz({ deckId: deck.id, mode: "set", format: "flashcards" })
+              }
+            >
+              <Layers className="size-4" aria-hidden="true" />
+              Flashcards
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={Boolean(study.busy) || deck.questions.length >= MAX_QUESTIONS}
+              onClick={() => void study.addQuestions(deck.id)}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              {study.busy ? "Building…" : "More questions"}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const filename = `${slug(deck.title)}.json`;
+                void downloadText(filename, deckJson(deck), "application/json")
+                  .then((outcome) => {
+                    if (outcome === "saved") study.setNotice(`Saved ${filename}.`);
+                  })
+                  .catch(() => study.setNotice("Could not save that deck JSON."));
+              }}
+            >
+              <Share2 className="size-4" aria-hidden="true" />
+              Export deck JSON
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const filename = `${slug(deck.title)}-reviewer.html`;
+                void downloadText(filename, reviewerHtml(deck), "text/html")
+                  .then((outcome) => {
+                    if (outcome === "saved") study.setNotice(`Saved ${filename}.`);
+                  })
+                  .catch(() => study.setNotice("Could not save that HTML reviewer."));
+              }}
+            >
+              <Download className="size-4" aria-hidden="true" />
+              Download HTML reviewer
+            </Button>
+          </div>
+          <div className="relative pt-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-[calc(50%+2px)] size-4 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search notes & question bank…"
+              aria-label="Search reviewer and question bank"
+              className={`${fieldClass} pl-9 pr-9`}
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-[calc(50%+2px)] -translate-y-1/2 rounded-full p-1 text-muted hover:text-ink"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
             ) : null}
-            {section.remember ? (
-              <p className="border-l-2 border-accent pl-3 font-serif text-lg italic text-ink">
-                {section.remember}
-              </p>
-            ) : null}
-          </section>
-        ))}
-      </div>
+          </div>
+          {normalizedQuery ? (
+            <p className="text-xs text-muted">
+              Showing {visibleSections.length} of {deck.sections.length} section
+              {deck.sections.length === 1 ? "" : "s"} · {visibleQuestions.length} of{" "}
+              {deck.questions.length} question{deck.questions.length === 1 ? "" : "s"}
+            </p>
+          ) : null}
+        </header>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="font-serif text-3xl text-ink">Question bank</h2>
-        <p className="text-sm text-muted">
-          Stored locally ({deck.questions.length} items). Click any question to peek at the answer.
-        </p>
-        {deck.questions.length === 0 ? (
-          <p className="text-muted">No questions yet.</p>
-        ) : (
-          <div className="overflow-hidden rounded-2xl border border-line bg-sheet">
-            {deck.questions.map((question, index) => (
-              <details key={question.id} className="border-b border-line last:border-b-0">
-                <summary className="flex min-h-11 items-start gap-3 px-4 py-3 text-left">
-                  <span className="w-6 shrink-0 tabular-nums text-muted">{index + 1}</span>
-                  <span>
-                    <span className="block text-sm text-accent">{question.topic}</span>
-                    <span className="text-base text-ink">{question.prompt}</span>
-                  </span>
-                </summary>
-                <div className="flex flex-col gap-2 px-4 pb-4 pl-12">
-                  {question.choices.length > 0 ? (
-                    <ul className="flex flex-col gap-1 text-sm text-muted">
-                      {question.choices.map((choice, choiceIndex) => (
-                        <li key={`${question.id}-c-${choiceIndex}`}>{choice}</li>
+        <div className="flex flex-col gap-6">
+          {visibleSections.length === 0 && normalizedQuery ? (
+            <p className="rounded-2xl border border-dashed border-line bg-sheet px-4 py-5 text-sm text-muted">
+              No reviewer sections match <strong>{query.trim()}</strong>.
+            </p>
+          ) : (
+            visibleSections.map((section) => {
+              const done = readSet.has(section.id);
+              return (
+                <section
+                  id={`sec-${section.id}`}
+                  key={section.id}
+                  className="flex scroll-mt-6 flex-col gap-3 border-t border-line pt-5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <h2 className="font-serif text-3xl text-ink">{section.heading}</h2>
+                    <button
+                      type="button"
+                      onClick={() => study.toggleSectionRead(section.id)}
+                      aria-pressed={done}
+                      className={`mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+                        done
+                          ? "border-good bg-good-soft text-good"
+                          : "border-line bg-sheet text-muted hover:border-accent hover:text-ink"
+                      }`}
+                    >
+                      {done ? (
+                        <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <Circle className="size-3.5" aria-hidden="true" />
+                      )}
+                      {done ? "Read" : "Mark done"}
+                    </button>
+                  </div>
+                  {section.summary ? <p className="text-base text-ink">{section.summary}</p> : null}
+                  {section.points.length > 0 ? (
+                    <ul className="flex flex-col gap-2">
+                      {section.points.map((point, index) => (
+                        <li key={`${section.id}-${index}`} className="flex gap-3 text-base">
+                          <span
+                            className="mt-2 size-1.5 shrink-0 rounded-full bg-accent"
+                            aria-hidden="true"
+                          />
+                          <span>{point}</span>
+                        </li>
                       ))}
                     </ul>
                   ) : null}
-                  <p className="text-base text-ink">
-                    <span className="font-medium">Answer. </span>
-                    {question.answer}
-                  </p>
-                  {question.explanation ? (
-                    <p className="text-sm text-muted">{question.explanation}</p>
+                  {section.remember ? (
+                    <p className="border-l-2 border-accent pl-3 font-serif text-lg italic text-ink">
+                      {section.remember}
+                    </p>
                   ) : null}
-                </div>
-              </details>
-            ))}
+                </section>
+              );
+            })
+          )}
+        </div>
+
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-3xl text-ink">Question bank</h2>
+              <p className="text-sm text-muted">
+                Stored locally ({deck.questions.length} items). Click any question to peek, edit, or delete.
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              disabled={deck.questions.length >= MAX_QUESTIONS}
+              onClick={() => {
+                setEditorError(null);
+                setEditingQuestion(null);
+                setAddingQuestion(emptyDraft());
+              }}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Add question
+            </Button>
           </div>
-        )}
-      </section>
+
+          {addingQuestion ? (
+            <QuestionEditorForm
+              heading="New question"
+              draft={addingQuestion}
+              error={editorError}
+              onChange={setAddingQuestion}
+              onSave={() => void saveNewQuestion()}
+              onCancel={() => {
+                setAddingQuestion(null);
+                setEditorError(null);
+              }}
+            />
+          ) : null}
+
+          {visibleQuestions.length === 0 ? (
+            <p className="text-muted">
+              {normalizedQuery ? `No questions match “${query.trim()}”.` : "No questions yet."}
+            </p>
+          ) : (
+            <div className="overflow-hidden rounded-2xl border border-line bg-sheet">
+              {visibleQuestions.map((question, index) => {
+                const isEditing = editingQuestion?.id === question.id;
+                if (isEditing && editingQuestion) {
+                  return (
+                    <div key={question.id} className="border-b border-line p-4 last:border-b-0">
+                      <QuestionEditorForm
+                        heading={`Editing question ${index + 1}`}
+                        draft={editingQuestion}
+                        error={editorError}
+                        onChange={setEditingQuestion}
+                        onSave={() => void saveEditedQuestion()}
+                        onCancel={() => {
+                          setEditingQuestion(null);
+                          setEditorError(null);
+                        }}
+                      />
+                    </div>
+                  );
+                }
+                return (
+                  <details key={question.id} className="border-b border-line last:border-b-0">
+                    <summary className="flex min-h-11 items-start gap-3 px-4 py-3 text-left">
+                      <span className="w-6 shrink-0 tabular-nums text-muted">{index + 1}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm text-accent">{question.topic}</span>
+                        <span className="text-base text-ink">{question.prompt}</span>
+                      </span>
+                    </summary>
+                    <div className="flex flex-col gap-2 px-4 pb-4 pl-12">
+                      {question.choices.length > 0 ? (
+                        <ul className="flex flex-col gap-1 text-sm text-muted">
+                          {question.choices.map((choice, choiceIndex) => (
+                            <li key={`${question.id}-c-${choiceIndex}`}>{choice}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      <p className="text-base text-ink">
+                        <span className="font-medium">Answer. </span>
+                        {question.answer}
+                      </p>
+                      {question.explanation ? (
+                        <p className="text-sm text-muted">{question.explanation}</p>
+                      ) : null}
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditorError(null);
+                            setAddingQuestion(null);
+                            setEditingQuestion(draftFromQuestion(question));
+                          }}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-paper px-3 text-xs text-ink hover:border-accent"
+                        >
+                          <Pencil className="size-3" aria-hidden="true" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void removeQuestion(question.id)}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-paper px-3 text-xs text-muted hover:border-bad hover:text-bad"
+                        >
+                          <Trash2 className="size-3" aria-hidden="true" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </article>
+
       <aside className="hidden lg:block">
         <div className="sticky top-6 flex flex-col gap-4 rounded-2xl border border-line bg-sheet p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">Contents</p>
-          <nav className="flex flex-col gap-1.5">
-            {deck.sections.map((section) => (
-              <a
-                key={section.id}
-                href={`#sec-${section.id}`}
-                className="truncate rounded-lg px-2 py-1 text-sm text-muted hover:bg-paper hover:text-ink"
-              >
-                {section.heading}
-              </a>
-            ))}
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted">Contents</p>
+            <span className="text-xs tabular-nums text-muted">
+              {readCount}/{deck.sections.length} read
+            </span>
+          </div>
+          <nav className="flex flex-col gap-1">
+            {deck.sections.map((section) => {
+              const active = activeSectionId === section.id;
+              const done = readSet.has(section.id);
+              return (
+                <a
+                  key={section.id}
+                  href={`#sec-${section.id}`}
+                  className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition ${
+                    active
+                      ? "bg-paper font-medium text-ink"
+                      : "text-muted hover:bg-paper hover:text-ink"
+                  }`}
+                >
+                  <span className="shrink-0">
+                    {done ? (
+                      <CheckCircle2 className="size-3.5 text-good" aria-hidden="true" />
+                    ) : (
+                      <Circle className="size-3.5 opacity-40" aria-hidden="true" />
+                    )}
+                  </span>
+                  <span className="truncate">{section.heading}</span>
+                </a>
+              );
+            })}
           </nav>
-          <Button onClick={() => study.openDeck(deck.id, "quiz")}>Quiz this deck</Button>
+          <div className="flex flex-col gap-2">
+            <Button onClick={() => study.openDeck(deck.id, "quiz")}>Quiz this deck</Button>
+            <Button
+              variant="ghost"
+              disabled={deck.questions.length === 0}
+              onClick={() =>
+                study.launchQuiz({ deckId: deck.id, mode: "set", format: "flashcards" })
+              }
+            >
+              Flashcards
+            </Button>
+          </div>
         </div>
       </aside>
     </div>
+  );
+}
+
+function QuestionEditorForm({
+  heading,
+  draft,
+  error,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  heading: string;
+  draft: QuestionDraft;
+  error: string | null;
+  onChange: (next: QuestionDraft) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-2xl border border-accent bg-sheet p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave();
+      }}
+    >
+      <p className="text-xs font-medium uppercase tracking-wide text-accent">{heading}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+          Type
+          <select
+            value={draft.type}
+            onChange={(event) => {
+              const type = event.target.value as QuestionType;
+              onChange({
+                ...draft,
+                type,
+                answer: type === "tf" ? "True" : draft.answer,
+              });
+            }}
+            className={fieldClass}
+          >
+            <option value="mcq">Multiple choice</option>
+            <option value="tf">True / False</option>
+            <option value="short">Identification</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+          Topic
+          <input
+            value={draft.topic}
+            onChange={(event) => onChange({ ...draft, topic: event.target.value })}
+            maxLength={40}
+            className={fieldClass}
+          />
+        </label>
+      </div>
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+        Prompt
+        <textarea
+          rows={2}
+          value={draft.prompt}
+          onChange={(event) => onChange({ ...draft, prompt: event.target.value })}
+          className={fieldClass}
+        />
+      </label>
+      {draft.type === "mcq" ? (
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+          Choices (one per line)
+          <textarea
+            rows={4}
+            value={draft.choicesText}
+            onChange={(event) => onChange({ ...draft, choicesText: event.target.value })}
+            placeholder={"Option A\nOption B\nOption C\nOption D"}
+            className={fieldClass}
+          />
+        </label>
+      ) : null}
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+        Correct answer
+        {draft.type === "tf" ? (
+          <select
+            value={draft.answer === "False" ? "False" : "True"}
+            onChange={(event) => onChange({ ...draft, answer: event.target.value })}
+            className={fieldClass}
+          >
+            <option value="True">True</option>
+            <option value="False">False</option>
+          </select>
+        ) : (
+          <input
+            value={draft.answer}
+            onChange={(event) => onChange({ ...draft, answer: event.target.value })}
+            placeholder={draft.type === "mcq" ? "Must match one choice line exactly" : "Expected answer (use | for aliases)"}
+            className={fieldClass}
+          />
+        )}
+      </label>
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+        Explanation (optional)
+        <textarea
+          rows={2}
+          value={draft.explanation}
+          onChange={(event) => onChange({ ...draft, explanation: event.target.value })}
+          className={fieldClass}
+        />
+      </label>
+      {error ? <p className="text-xs text-bad">{error}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit">Save question</Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

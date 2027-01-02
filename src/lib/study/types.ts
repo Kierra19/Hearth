@@ -92,6 +92,7 @@ export type Settings = {
   includeIdentification: boolean;
   folders: string[];
   flaggedIds: string[];
+  readSectionIds: string[];
   themePreset: ThemePresetId;
   fontPreset: FontPresetId;
   sidebarAutoHide: boolean;
@@ -120,6 +121,7 @@ export const defaultSettings: Settings = {
   includeIdentification: false,
   folders: [],
   flaggedIds: [],
+  readSectionIds: [],
   themePreset: "mono",
   fontPreset: "system",
   sidebarAutoHide: true,

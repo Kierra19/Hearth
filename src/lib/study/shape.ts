@@ -283,6 +283,7 @@ export function toSettings(input: unknown): Settings {
     includeIdentification: questionMode === "all" || questionMode === "short",
     folders: [...new Set(strings(row.folders, 24, 40))],
     flaggedIds: [...new Set(strings(row.flaggedIds, 500, 80))],
+    readSectionIds: [...new Set(strings(row.readSectionIds, 500, 80))],
     themePreset,
     fontPreset,
     sidebarAutoHide: typeof row.sidebarAutoHide === "boolean" ? row.sidebarAutoHide : defaultSettings.sidebarAutoHide,
