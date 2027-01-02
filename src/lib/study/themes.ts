@@ -185,10 +185,27 @@ export function applyTheme(
   presetId: ThemePresetId,
   custom: ThemeColors,
   fontId: FontPresetId = "system",
+  darkMode = false,
 ): void {
   if (typeof document === "undefined") return;
-  const colors = resolveThemeColors(presetId, custom);
+  const base = resolveThemeColors(presetId, custom);
   const font = resolveFontPreset(fontId);
+  const baseIsDark = luminance(base.paper) < 0.35;
+  const colors: ThemeColors =
+    darkMode && !baseIsDark
+      ? {
+          paper: mixHex("#0f1012", base.accent, 0.05),
+          sheet: mixHex("#18191d", base.accent, 0.08),
+          ink: "#f3f3f5",
+          cover: mixHex("#090a0c", base.cover, 0.25),
+          accent:
+            luminance(base.accent) < 0.08
+              ? "#f2f2f2"
+              : luminance(base.accent) < 0.16
+                ? mixHex(base.accent, "#ffffff", 0.32)
+                : base.accent,
+        }
+      : base;
   const isDarkPaper = luminance(colors.paper) < 0.35;
   const root = document.documentElement.style;
 

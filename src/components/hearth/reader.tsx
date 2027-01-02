@@ -69,6 +69,14 @@ export function Reader() {
   const [addingQuestion, setAddingQuestion] = useState<QuestionDraft | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setQuery("");
+    setEditingHeader(false);
+    setEditingQuestion(null);
+    setAddingQuestion(null);
+    setEditorError(null);
+  }, [deck?.id]);
+
   const readSet = useMemo(
     () => new Set(study.settings.readSectionIds ?? []),
     [study.settings.readSectionIds],
@@ -237,7 +245,7 @@ export function Reader() {
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-8 lg:grid-cols-[minmax(0,1fr)_250px]">
+    <div className={`mx-auto grid w-full gap-8 lg:grid-cols-[minmax(0,1fr)_250px] ${study.settings.readerWidth === "focused" ? "max-w-4xl" : "max-w-6xl"}`}>
       <article className="flex min-w-0 flex-col gap-8">
         <header className="flex flex-col gap-3">
           {editingHeader ? (

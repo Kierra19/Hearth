@@ -81,6 +81,7 @@ type StudyApi = {
   clearQuizPreset: () => void;
   moveDeckToFolder: (id: string, folder: string) => Promise<void>;
   recordAttempt: (attempt: Attempt) => Promise<void>;
+  pruneOldAttempts: (days: number) => Promise<number>;
   patchSettings: (patch: Partial<Settings>) => Promise<void>;
   loadSample: () => Promise<void>;
   wipe: () => Promise<void>;
@@ -179,11 +180,22 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    applyTheme(settings.themePreset, settings.customColors, settings.fontPreset);
+    applyTheme(settings.themePreset, settings.customColors, settings.fontPreset, settings.darkMode);
     const px = settings.textSize === "compact" ? "14px" : settings.textSize === "large" ? "17px" : "15px";
     document.documentElement.style.fontSize = px;
     document.documentElement.dataset.corner = settings.cornerStyle;
-  }, [settings.themePreset, settings.customColors, settings.fontPreset, settings.textSize, settings.cornerStyle]);
+    document.documentElement.dataset.reduceMotion = settings.reduceMotion ? "true" : "false";
+    document.documentElement.dataset.highContrast = settings.highContrast ? "true" : "false";
+  }, [
+    settings.themePreset,
+    settings.customColors,
+    settings.fontPreset,
+    settings.darkMode,
+    settings.textSize,
+    settings.cornerStyle,
+    settings.reduceMotion,
+    settings.highContrast,
+  ]);
 
   const enterAs = useCallback(
     (profileId: string) => {
@@ -581,6 +593,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setAttempts((current) => [attempt, ...current].slice(0, 400));
   }, []);
 
+  const pruneOldAttempts = useCallback(
+    async (days: number) => {
+      const cutoff = Date.now() - days * 86_400_000;
+      const kept = attempts.filter((a) => a.finishedAt >= cutoff);
+      const removed = attempts.length - kept.length;
+      if (removed === 0) return 0;
+      await replaceDesk({ decks, attempts: kept, settings });
+      setAttempts(kept);
+      return removed;
+    },
+    [attempts, decks, settings],
+  );
+
   const loadSample = useCallback(async () => {
     const existing = decks.find((deck) => deck.id === SAMPLE_ID);
     if (existing) {
@@ -655,6 +680,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       clearQuizPreset,
       moveDeckToFolder,
       recordAttempt,
+      pruneOldAttempts,
       patchSettings,
       loadSample,
       wipe,
@@ -696,6 +722,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       clearQuizPreset,
       moveDeckToFolder,
       recordAttempt,
+      pruneOldAttempts,
       patchSettings,
       loadSample,
       wipe,

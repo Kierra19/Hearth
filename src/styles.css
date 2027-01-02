@@ -172,3 +172,16 @@
 :root[data-corner="sharp"] .rounded-xl { border-radius: 0.25rem; }
 :root[data-corner="round"] .rounded-2xl { border-radius: 1.5rem; }
 :root[data-corner="round"] .rounded-xl { border-radius: 1.125rem; }
+
+/* v1.0.9 accessibility overrides */
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+:root[data-high-contrast="true"] {
+  --color-line: color-mix(in srgb, var(--color-ink) 38%, transparent);
+}

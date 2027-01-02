@@ -142,7 +142,7 @@ function Shell() {
   const [fullscreen, setFullscreen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const panelOpen = !autoHide || hovered;
-  const isDark = study.settings.themePreset === "midnight";
+  const isDark = study.settings.darkMode || study.settings.themePreset === "midnight";
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -240,9 +240,13 @@ function Shell() {
           <button
             type="button"
             onClick={() =>
-              void study.patchSettings({ themePreset: isDark ? "mono" : "midnight" })
+              void study.patchSettings(
+                study.settings.themePreset === "midnight"
+                  ? { themePreset: "mono", darkMode: false }
+                  : { darkMode: !study.settings.darkMode },
+              )
             }
-            title={isDark ? "Switch to Light (Mono)" : "Switch to Dark (Midnight)"}
+            title={isDark ? "Switch to Light (keeps colorway)" : "Switch to Dark (keeps colorway)"}
             aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
             className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-cover-raise text-cover-muted hover:text-[var(--color-cover-text)]"
           >

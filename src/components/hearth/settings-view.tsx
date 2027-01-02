@@ -3,6 +3,9 @@ import {
   ArrowLeft,
   Camera,
   ChevronRight,
+  Eye,
+  HardDrive,
+  Keyboard,
   Plus,
   CircleHelp,
   Database,
@@ -52,6 +55,9 @@ type CategoryId =
   | "layout"
   | "profiles"
   | "quiz"
+  | "shortcuts"
+  | "accessibility"
+  | "storage"
   | "backup"
   | "template"
   | "updates"
@@ -126,6 +132,27 @@ export function SettingsView() {
         subtitle: `${study.settings.count === 0 ? "All" : study.settings.count} questions · ${activeModeLabel}`,
         keywords: "length count quiz mcq tf identification short answer reveal feedback study",
         icon: CircleHelp,
+      },
+      {
+        id: "shortcuts",
+        title: "Keyboard Shortcuts",
+        subtitle: study.settings.quizHotkeys ? "Hotkeys enabled" : "Quiz hotkeys muted",
+        keywords: "keys hotkey keyboard shortcut ctrl k f11 space enter flag",
+        icon: Keyboard,
+      },
+      {
+        id: "accessibility",
+        title: "Accessibility & Reading",
+        subtitle: `${study.settings.readerWidth === "focused" ? "Focused width" : "Wide width"}${study.settings.highContrast ? " · High contrast" : ""}`,
+        keywords: "motion contrast width reading accessibility focus borders",
+        icon: Eye,
+      },
+      {
+        id: "storage",
+        title: "Storage & Diagnostics",
+        subtitle: `${study.decks.length} decks · ${study.attempts.length} rounds stored locally`,
+        keywords: "storage size kb mb clean prune cache flags checkmarks diagnostics",
+        icon: HardDrive,
       },
       {
         id: "backup",
@@ -361,6 +388,12 @@ export function SettingsView() {
 
       {activeCategory === "appearance" ? (
         <div className="flex flex-col gap-6">
+          <SwitchRow
+            title="Dark mode (keeps your colorway)"
+            description="Darkens backgrounds & cards while preserving your chosen accent and sidebar tint."
+            checked={study.settings.darkMode}
+            onToggle={() => void study.patchSettings({ darkMode: !study.settings.darkMode })}
+          />
           <section className="flex flex-col gap-3 rounded-2xl border border-line bg-sheet p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -818,7 +851,113 @@ export function SettingsView() {
             checked={study.settings.reveal}
             onToggle={() => void study.patchSettings({ reveal: !study.settings.reveal })}
           />
+          <SwitchRow
+            title="Show topic hints during quiz"
+            description="Turn off to hide the question topic tag for stricter blind exam practice."
+            checked={study.settings.showQuizTopic}
+            onToggle={() => void study.patchSettings({ showQuizTopic: !study.settings.showQuizTopic })}
+          />
+          <div className="grid gap-3 rounded-2xl border border-line bg-sheet p-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+              Default Exam timer
+              <select
+                value={study.settings.defaultTimerMinutes}
+                onChange={(event) =>
+                  void study.patchSettings({ defaultTimerMinutes: Number(event.target.value) })
+                }
+                className={fieldClass}
+              >
+                <option value={0}>No timer (untimed)</option>
+                <option value={10}>10 minutes</option>
+                <option value={20}>20 minutes</option>
+                <option value={30}>30 minutes</option>
+                <option value={60}>60 minutes</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+              Auto-advance after right answer
+              <select
+                value={study.settings.autoAdvanceSec}
+                onChange={(event) =>
+                  void study.patchSettings({ autoAdvanceSec: Number(event.target.value) })
+                }
+                className={fieldClass}
+              >
+                <option value={0}>Off (press Enter / Next)</option>
+                <option value={1}>After 1 second</option>
+                <option value={2}>After 2 seconds</option>
+              </select>
+            </label>
+          </div>
         </div>
+      ) : null}
+
+      {activeCategory === "shortcuts" ? (
+        <div className="flex flex-col gap-4">
+          <SwitchRow
+            title="Enable quiz & flashcard hotkeys"
+            description="Turn off if you prefer clicking without accidental key presses."
+            checked={study.settings.quizHotkeys}
+            onToggle={() => void study.patchSettings({ quizHotkeys: !study.settings.quizHotkeys })}
+          />
+          <div className="overflow-hidden rounded-2xl border border-line bg-sheet">
+            {[
+              ["Ctrl + K", "Open Quick Jump palette"],
+              ["F11", "Toggle fullscreen"],
+              ["1 – 4", "Pick a multiple-choice / True-False option"],
+              ["Enter", "Check answer / move to next question"],
+              ["F", "Flag or unflag current question"],
+              ["Space", "Flip flashcard"],
+              ["1 / 2", "Rate flashcard (Again / Got it)"],
+            ].map(([keys, desc]) => (
+              <div
+                key={keys}
+                className="flex min-h-11 items-center justify-between gap-3 border-b border-line px-4 py-2 text-sm last:border-b-0"
+              >
+                <span className="text-ink">{desc}</span>
+                <kbd className="rounded-lg border border-line bg-paper px-2 py-0.5 text-xs font-medium text-muted">
+                  {keys}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {activeCategory === "accessibility" ? (
+        <div className="flex flex-col gap-3">
+          <SwitchRow
+            title="Reduce motion"
+            description="Disables UI transitions and startup animation inside Hearth."
+            checked={study.settings.reduceMotion}
+            onToggle={() => void study.patchSettings({ reduceMotion: !study.settings.reduceMotion })}
+          />
+          <SwitchRow
+            title="High-contrast borders"
+            description="Makes card outlines and dividers sharper for low-brightness studying."
+            checked={study.settings.highContrast}
+            onToggle={() => void study.patchSettings({ highContrast: !study.settings.highContrast })}
+          />
+          <label className="flex flex-col gap-1.5 rounded-2xl border border-line bg-sheet p-4 text-xs font-medium text-muted">
+            Reader width
+            <select
+              value={study.settings.readerWidth}
+              onChange={(event) =>
+                void study.patchSettings({
+                  readerWidth: event.target.value as "focused" | "wide",
+                })
+              }
+              className={fieldClass}
+            >
+              <option value="wide">Wide (default desktop spread)</option>
+              <option value="focused">Focused (narrower book-like column)</option>
+            </select>
+          </label>
+        </div>
+      ) : null}
+
+      {activeCategory === "storage" ? (
+        <StoragePanel study={study} />
       ) : null}
 
       {activeCategory === "backup" ? (
@@ -827,6 +966,27 @@ export function SettingsView() {
             Save a JSON snapshot of your decks and scores. Use <strong>Merge backup</strong> when your partner sends you theirs so nothing on your PC gets erased.
           </p>
           <div className="flex flex-wrap gap-2">
+            <Button
+              variant="ghost"
+              disabled={study.attempts.length === 0}
+              onClick={() => {
+                const header = "date,profile,deck,score,total,percent";
+                const rows = study.attempts.map((a) => {
+                  const pct = a.total > 0 ? Math.round((a.score / a.total) * 100) : 0;
+                  const safeDeck = `"${a.deckTitle.replace(/"/g, '""')}"`;
+                  const safeSeat = `"${a.seat.replace(/"/g, '""')}"`;
+                  return `${new Date(a.finishedAt).toISOString()},${safeSeat},${safeDeck},${a.score},${a.total},${pct}`;
+                });
+                const csv = [header, ...rows].join("\n");
+                void downloadText("hearth-scores.csv", csv, "text/csv")
+                  .then((outcome) => {
+                    if (outcome === "saved") study.setNotice("Exported hearth-scores.csv.");
+                  })
+                  .catch(() => study.setNotice("Could not export scores CSV."));
+              }}
+            >
+              Export scores CSV
+            </Button>
             <Button
               variant="ghost"
               onClick={() => {
@@ -1079,4 +1239,112 @@ async function extractFileSafe(file: File): Promise<{ name: string; text: string
   if (!text.trim()) throw new Error("That file is empty.");
   const extracted = extractString(name, text);
   return { name: extracted.name, text: extracted.text };
+}
+
+
+function StoragePanel({ study }: { study: ReturnType<typeof useStudy> }) {
+  const sizes = useMemo(() => {
+    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value ?? "")).length;
+    const fmt = (b: number) => (b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`);
+    const decksB = bytes(study.decks);
+    const attemptsB = bytes(study.attempts);
+    const mediaB = bytes({ logo: study.settings.customLogo, avatars: study.settings.profiles.map((p) => p.avatar) });
+    const logB = (() => {
+      try {
+        return bytes(window.localStorage.getItem("hearth:update-log") ?? "");
+      } catch {
+        return 0;
+      }
+    })();
+    return {
+      decks: fmt(decksB),
+      attempts: fmt(attemptsB),
+      media: fmt(mediaB),
+      log: fmt(logB),
+      total: fmt(decksB + attemptsB + mediaB + logB),
+    };
+  }, [study.decks, study.attempts, study.settings.customLogo, study.settings.profiles]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-line bg-sheet p-3">
+          <p className="text-xs text-muted">Total estimate</p>
+          <p className="font-serif text-2xl tabular-nums text-ink">{sizes.total}</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-sheet p-3">
+          <p className="text-xs text-muted">Decks</p>
+          <p className="font-serif text-2xl tabular-nums text-ink">{sizes.decks}</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-sheet p-3">
+          <p className="text-xs text-muted">Score history</p>
+          <p className="font-serif text-2xl tabular-nums text-ink">{sizes.attempts}</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-sheet p-3">
+          <p className="text-xs text-muted">Logo & avatars</p>
+          <p className="font-serif text-2xl tabular-nums text-ink">{sizes.media}</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-sheet p-3">
+          <p className="text-xs text-muted">Update log</p>
+          <p className="font-serif text-2xl tabular-nums text-ink">{sizes.log}</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-sheet p-3">
+          <p className="text-xs text-muted">Flagged / Read</p>
+          <p className="font-serif text-2xl tabular-nums text-ink">
+            {study.settings.flaggedIds.length} / {study.settings.readSectionIds.length}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-line bg-sheet p-4">
+        <Button
+          variant="ghost"
+          disabled={study.settings.flaggedIds.length === 0}
+          onClick={() => {
+            void study.patchSettings({ flaggedIds: [] });
+            study.setNotice("Cleared all flagged questions.");
+          }}
+        >
+          Clear flagged ({study.settings.flaggedIds.length})
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={study.settings.readSectionIds.length === 0}
+          onClick={() => {
+            void study.patchSettings({ readSectionIds: [] });
+            study.setNotice("Cleared all Read checkmarks.");
+          }}
+        >
+          Clear read checkmarks ({study.settings.readSectionIds.length})
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            try {
+              window.localStorage.removeItem("hearth:paused-quiz");
+            } catch {
+              // ignore
+            }
+            study.setNotice("Cleared any saved unfinished quiz.");
+          }}
+        >
+          Clear unfinished quiz
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            void study.pruneOldAttempts(90).then((removed) => {
+              study.setNotice(
+                removed > 0
+                  ? `Pruned ${removed} round${removed === 1 ? "" : "s"} older than 90 days.`
+                  : "No rounds older than 90 days to remove.",
+              );
+            });
+          }}
+        >
+          Prune rounds &gt; 90 days
+        </Button>
+      </div>
+    </div>
+  );
 }

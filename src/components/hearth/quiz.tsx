@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Flag } from "lucide-react";
 import { isCorrect } from "@/lib/study/grade";
 import { playSound } from "@/lib/study/sound";
@@ -221,11 +221,22 @@ export function Quiz() {
   const [flashFlipped, setFlashFlipped] = useState(false);
   const [flashMastered, setFlashMastered] = useState(0);
   const [flashTotal, setFlashTotal] = useState(0);
-  const [timerMinutes, setTimerMinutes] = useState(0);
+  const [timerMinutes, setTimerMinutes] = useState(study.settings.defaultTimerMinutes ?? 0);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const autoAdvanceRef = useRef<number | null>(null);
+
+  function clearAutoAdvance() {
+    if (autoAdvanceRef.current !== null) {
+      window.clearTimeout(autoAdvanceRef.current);
+      autoAdvanceRef.current = null;
+    }
+  }
 
   useEffect(() => {
-    return () => study.setLocked(false);
+    return () => {
+      clearAutoAdvance();
+      study.setLocked(false);
+    };
   }, [study.setLocked]);
 
   useEffect(() => {
@@ -355,6 +366,7 @@ export function Quiz() {
     QUESTION_MODES.find((entry) => entry.id === questionMode) ?? QUESTION_MODES[0]!;
 
   function startRound(order: Item[]) {
+    clearAutoAdvance();
     setItems(order);
     setIndex(0);
     setGiven("");
@@ -404,12 +416,20 @@ export function Quiz() {
     setRecords(next);
     if (study.settings.reveal) {
       setPhase("reveal");
+      if (correct && study.settings.autoAdvanceSec > 0) {
+        clearAutoAdvance();
+        autoAdvanceRef.current = window.setTimeout(() => {
+          autoAdvanceRef.current = null;
+          advance(next);
+        }, study.settings.autoAdvanceSec * 1000);
+      }
       return;
     }
     advance(next);
   }
 
   function advance(nextRecords: AnswerRecord[]) {
+    clearAutoAdvance();
     if (index + 1 >= items.length) {
       if (study.settings.soundCues) playSound("done");
       setSecondsLeft(null);
@@ -448,6 +468,7 @@ export function Quiz() {
   }
 
   function leave() {
+    clearAutoAdvance();
     const resumeIndex = phase === "reveal" ? index + 1 : index;
     if (items.length > 0 && resumeIndex < items.length) {
       const snapshot: PausedQuiz = {
@@ -507,6 +528,7 @@ export function Quiz() {
   }
 
   useEffect(() => {
+    if (!study.settings.quizHotkeys) return;
     if (phase === "flashcards") {
       function onFlashKey(event: KeyboardEvent) {
         const target = event.target;
@@ -984,7 +1006,7 @@ export function Quiz() {
       </div>
       <div className="flex flex-col gap-2">
         <p className="text-sm text-accent">
-          {current.deckTitle} · {label(current.question.type)} · {current.question.topic}
+          {current.deckTitle} · {label(current.question.type)}{study.settings.showQuizTopic ? ` · ${current.question.topic}` : ""}
         </p>
         <h1 className="font-serif text-3xl text-ink md:text-4xl">{current.question.prompt}</h1>
       </div>

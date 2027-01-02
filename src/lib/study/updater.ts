@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.8";
+export const APP_VERSION = "1.0.9";
 export const APP_RELEASE_DATE = "2027-01-02";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
@@ -39,6 +39,21 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- True Dark Mode toggle that keeps your active colorway's accent and sidebar tint (mono, Hearth, Flamescion, Dottore, Matcha, or custom)
+- Expanded Settings hub with 3 new categories: Keyboard Shortcuts, Storage & Diagnostics, and Accessibility & Reading
+- Live local storage meter (Decks, Attempts, Avatars/Logo, Update log) plus quick cleanup tools (clear flags, read checkmarks, unfinished quiz, or attempts older than 90 days)
+- Expanded Quiz & Studying settings: Default Exam timer, Auto-advance after right answers, Show/Hide topic hints, and Quiz hotkeys toggle
+- Accessibility controls: Reduce motion override, High-contrast borders, and Reader width (Focused / Wide)
+- Export Scores as CSV right inside Backup & Sharing
+
+### Changed
+- Version bumped to v1.0.9
+- Sidebar Sun/Moon button and Ctrl+K Quick Jump now toggle Dark Mode without overriding your chosen colorway
+
+### Fixed
+- Update Log no longer lets generic GitHub Actions placeholder text overwrite real release notes — auto-heals cached v1.0.5–v1.0.8 entries on launch`;
+
+export const V1_0_8_RELEASE_NOTES = `### Added
 - Ctrl+K Quick Jump command palette to leap to any deck, view, theme toggle, or profile from the keyboard
 - One-click Light / Dark (Mono ↔ Midnight) toggle right in the sidebar
 - Per-profile theme and font memory — switching profiles restores each person’s saved look automatically
@@ -50,6 +65,7 @@ export const CURRENT_RELEASE_NOTES = `### Added
 - Version bumped to v1.0.8
 
 ### Fixed
+- Update Log no longer lets generic GitHub Actions placeholder text overwrite real release notes (auto-heals cached v1.0.5–v1.0.7 entries on launch)
 - Zero extra audio or chart dependencies added — stays lightweight and 100% offline`;
 
 export const V1_0_7_RELEASE_NOTES = `### Added
@@ -148,7 +164,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.8", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.9", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.8", date: "2027-01-02", notes: V1_0_8_RELEASE_NOTES },
   { version: "1.0.7", date: "2027-01-02", notes: V1_0_7_RELEASE_NOTES },
   { version: "1.0.6", date: "2027-01-02", notes: V1_0_6_RELEASE_NOTES },
   { version: "1.0.5", date: "2027-01-02", notes: V1_0_5_RELEASE_NOTES },
@@ -189,14 +206,41 @@ function compareSemverDesc(a: string, b: string): number {
   return 0;
 }
 
+function isPlaceholderReleaseNotes(notes: string): boolean {
+  const trimmed = notes.trim();
+  if (!trimmed) return true;
+  if (/download the windows installer.*below to install or update hearth/i.test(trimmed)) return true;
+  if (/^##\s+what's changed/i.test(trimmed) && !/^###\s+(added|changed|fixed)/im.test(trimmed)) return true;
+  return false;
+}
+
+function builtinNotesFor(version: string): string | null {
+  const norm = version.trim().replace(/^[vV]/, "");
+  const hit = BUILTIN_UPDATE_LOG.find(
+    (entry) => entry.version.trim().replace(/^[vV]/, "") === norm,
+  );
+  return hit ? hit.notes : null;
+}
+
 function sortAndPruneLog(entries: UpdateLogEntry[]): UpdateLogEntry[] {
   const deduped = new Map<string, UpdateLogEntry>();
   for (const entry of entries) {
     if (!entry.version) continue;
-    deduped.set(entry.version, {
-      version: entry.version,
+    const version = entry.version.trim().replace(/^[vV]/, "");
+    const existing = deduped.get(version);
+    const incomingIsPlaceholder = isPlaceholderReleaseNotes(entry.notes);
+    const existingIsPlaceholder = existing ? isPlaceholderReleaseNotes(existing.notes) : true;
+    // Never let a generic GitHub Actions placeholder overwrite real release notes.
+    if (existing && !existingIsPlaceholder && incomingIsPlaceholder) {
+      continue;
+    }
+    const notes = incomingIsPlaceholder
+      ? (builtinNotesFor(version) ?? entry.notes)
+      : entry.notes;
+    deduped.set(version, {
+      version,
       date: normalizeDate(entry.date),
-      notes: entry.notes,
+      notes,
     });
   }
 
@@ -389,10 +433,13 @@ export async function checkForAppUpdate(options?: {
     }
 
     const date = normalizeDate(release.publishedAt);
+    const effectiveNotes = isPlaceholderReleaseNotes(release.notes)
+      ? (builtinNotesFor(release.version) ?? release.notes)
+      : release.notes;
     recordUpdateLogEntry({
       version: release.version,
       date,
-      notes: release.notes,
+      notes: effectiveNotes,
     });
 
     if (!isNewerVersion(release.version, APP_VERSION)) {
@@ -404,8 +451,8 @@ export async function checkForAppUpdate(options?: {
     const update: UpdateInfo = {
       version: release.version,
       date,
-      notes: release.notes,
-      sections: parseReleaseNotes(release.notes),
+      notes: effectiveNotes,
+      sections: parseReleaseNotes(effectiveNotes),
       releaseUrl: release.releaseUrl,
       downloadUrl: release.downloadUrl,
       assetName: release.assetName,

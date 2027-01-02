@@ -103,10 +103,19 @@ export type Settings = {
   fontPreset: FontPresetId;
   sidebarAutoHide: boolean;
   startupAnimation: boolean;
+  darkMode: boolean;
   textSize: TextSizeId;
   cornerStyle: CornerStyleId;
   soundCues: boolean;
   dailyGoal: number;
+  quizHotkeys: boolean;
+  showQuizTopic: boolean;
+  defaultTimerMinutes: number;
+  autoAdvanceSec: number;
+  reduceMotion: boolean;
+  highContrast: boolean;
+  readerWidth: "focused" | "wide";
+  customGreeting: string;
   customColors: ThemeColors;
 };
 
@@ -136,10 +145,19 @@ export const defaultSettings: Settings = {
   fontPreset: "system",
   sidebarAutoHide: true,
   startupAnimation: true,
+  darkMode: false,
   textSize: "default",
   cornerStyle: "soft",
   soundCues: false,
   dailyGoal: 20,
+  quizHotkeys: true,
+  showQuizTopic: true,
+  defaultTimerMinutes: 0,
+  autoAdvanceSec: 0,
+  reduceMotion: false,
+  highContrast: false,
+  readerWidth: "wide",
+  customGreeting: "",
   customColors: { ...defaultThemeColors },
 };
 

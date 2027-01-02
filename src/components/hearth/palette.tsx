@@ -25,7 +25,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   }, [open]);
 
   const items = useMemo<PaletteItem[]>(() => {
-    const isDark = study.settings.themePreset === "midnight";
+    const isDark = study.settings.darkMode || study.settings.themePreset === "midnight";
     const base: PaletteItem[] = [
       { id: "v-library", label: "Desk", hint: "Browse, search & import decks", kind: "view", run: () => study.setView("library") },
       { id: "v-read", label: "Read", hint: "Open reviewer & question bank", kind: "view", run: () => study.setView("read") },
@@ -34,10 +34,15 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: "v-settings", label: "Settings", hint: "Themes, fonts, profiles & backups", kind: "view", run: () => study.setView("settings") },
       {
         id: "a-theme",
-        label: isDark ? "Switch to Light (Mono)" : "Switch to Dark (Midnight)",
-        hint: "Quick theme toggle",
+        label: isDark ? "Switch to Light (keeps colorway)" : "Switch to Dark (keeps colorway)",
+        hint: "Quick dark mode toggle",
         kind: "action",
-        run: () => void study.patchSettings({ themePreset: isDark ? "mono" : "midnight" }),
+        run: () =>
+          void study.patchSettings(
+            study.settings.themePreset === "midnight"
+              ? { themePreset: "mono", darkMode: false }
+              : { darkMode: !study.settings.darkMode },
+          ),
       },
       {
         id: "a-profile",
@@ -66,7 +71,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   if (!open) return null;
 
   const safeCursor = Math.min(cursor, Math.max(0, items.length - 1));
-  const isDark = study.settings.themePreset === "midnight";
+  const isDark = study.settings.darkMode || study.settings.themePreset === "midnight";
 
   return (
     <div
