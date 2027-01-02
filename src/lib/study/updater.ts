@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.9";
+export const APP_VERSION = "1.0.10";
 export const APP_RELEASE_DATE = "2027-01-02";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
@@ -39,6 +39,28 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Dynamic remappable keybinds in Settings → Keyboard Shortcuts (click any key pill to rebind, duplicate-key warnings, plus Reset to defaults)
+- New Settings → Sound & Audio menu with 5 built-in synth sound packs (Chime, Marimba, Soft Pop, Crisp Tick, Retro 8-bit), volume slider, flashcard flip cue toggle, and live Test buttons
+- Custom audio uploads (.mp3, .wav, .ogg up to 2 MB each, stored offline) for Correct, Wrong, and Round complete sounds
+- Undo last rating (Z) and Reverse card toggle (Q → A / A → Q) in Flashcards with deck › topic breadcrumbs
+
+### Changed
+- Single-pass O(Decks + Attempts) analytics aggregation in Scores (eliminates nested deck × attempt scanning)
+- Memoized folder counts, latest-attempt lookup, and due totals in Desk (eliminates duplicate due scans & per-render filters)
+- Memoized per-profile due counts on Startup so typing a new profile name stays instant
+- Guarded paused-quiz persistence in Quiz to skip duplicate localStorage JSON writes
+- Skips redundant Update Log writes to localStorage when entries are unchanged
+- Route-level code splitting (React.lazy + Suspense) for Reader, Quiz, Scores, Settings, and CommandPalette — faster startup & leaner idle WebView2 RAM
+- Switched Rust release opt-level to "z" for a leaner Windows binary
+- Split Vite production bundle into cached React and Icons vendor chunks with sourcemaps disabled
+- Reused a single TextEncoder inside Storage & Diagnostics
+- Quiz, Flashcards, Quick Jump, and Fullscreen now read live from your customized keybinds
+- Version bumped to v1.0.10
+
+### Fixed
+- Memoized active deck & profile lookups in StudyContext to avoid unnecessary per-render scans`;
+
+export const V1_0_9_RELEASE_NOTES = `### Added
 - True Dark Mode toggle that keeps your active colorway's accent and sidebar tint (mono, Hearth, Flamescion, Dottore, Matcha, or custom)
 - Expanded Settings hub with 3 new categories: Keyboard Shortcuts, Storage & Diagnostics, and Accessibility & Reading
 - Live local storage meter (Decks, Attempts, Avatars/Logo, Update log) plus quick cleanup tools (clear flags, read checkmarks, unfinished quiz, or attempts older than 90 days)
@@ -164,7 +186,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.9", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.10", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.9", date: "2027-01-02", notes: V1_0_9_RELEASE_NOTES },
   { version: "1.0.8", date: "2027-01-02", notes: V1_0_8_RELEASE_NOTES },
   { version: "1.0.7", date: "2027-01-02", notes: V1_0_7_RELEASE_NOTES },
   { version: "1.0.6", date: "2027-01-02", notes: V1_0_6_RELEASE_NOTES },
@@ -269,7 +292,10 @@ export function getUpdateLog(): UpdateLogEntry[] {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return sortAndPruneLog(BUILTIN_UPDATE_LOG);
     const merged = sortAndPruneLog([...BUILTIN_UPDATE_LOG, ...(parsed as UpdateLogEntry[])]);
-    window.localStorage.setItem(UPDATE_LOG_KEY, JSON.stringify(merged));
+    const serialized = JSON.stringify(merged);
+    if (serialized !== raw) {
+      window.localStorage.setItem(UPDATE_LOG_KEY, serialized);
+    }
     return merged;
   } catch {
     return sortAndPruneLog(BUILTIN_UPDATE_LOG);

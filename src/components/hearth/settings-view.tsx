@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Camera,
@@ -6,6 +6,7 @@ import {
   Eye,
   HardDrive,
   Keyboard,
+  Volume2,
   Plus,
   CircleHelp,
   Database,
@@ -47,6 +48,8 @@ import {
   type QuestionMode,
   type ThemeColors,
 } from "@/lib/study/types";
+import { DEFAULT_KEYBINDS, displayKeybind, formatKeyEvent, KEYBIND_LABELS, type KeybindAction } from "@/lib/study/keys";
+import { MAX_SOUND_BYTES, playSound, SOUND_PACKS, type SoundPackId } from "@/lib/study/sound";
 import { useStudy } from "@/components/hearth/study-context";
 import { Button, Field, fieldClass } from "@/components/hearth/ui";
 
@@ -56,6 +59,7 @@ type CategoryId =
   | "profiles"
   | "quiz"
   | "shortcuts"
+  | "sound"
   | "accessibility"
   | "storage"
   | "backup"
@@ -132,6 +136,15 @@ export function SettingsView() {
         subtitle: `${study.settings.count === 0 ? "All" : study.settings.count} questions · ${activeModeLabel}`,
         keywords: "length count quiz mcq tf identification short answer reveal feedback study",
         icon: CircleHelp,
+      },
+      {
+        id: "sound",
+        title: "Sound & Audio",
+        subtitle: study.settings.soundCues
+          ? `${SOUND_PACKS.find((s) => s.id === study.settings.soundPack)?.name ?? "Chime"} · ${study.settings.soundVolume}%`
+          : "Muted",
+        keywords: "sound audio volume mp3 wav ogg chime marimba pop retro upload mute flip",
+        icon: Volume2,
       },
       {
         id: "shortcuts",
@@ -892,37 +905,9 @@ export function SettingsView() {
         </div>
       ) : null}
 
-      {activeCategory === "shortcuts" ? (
-        <div className="flex flex-col gap-4">
-          <SwitchRow
-            title="Enable quiz & flashcard hotkeys"
-            description="Turn off if you prefer clicking without accidental key presses."
-            checked={study.settings.quizHotkeys}
-            onToggle={() => void study.patchSettings({ quizHotkeys: !study.settings.quizHotkeys })}
-          />
-          <div className="overflow-hidden rounded-2xl border border-line bg-sheet">
-            {[
-              ["Ctrl + K", "Open Quick Jump palette"],
-              ["F11", "Toggle fullscreen"],
-              ["1 – 4", "Pick a multiple-choice / True-False option"],
-              ["Enter", "Check answer / move to next question"],
-              ["F", "Flag or unflag current question"],
-              ["Space", "Flip flashcard"],
-              ["1 / 2", "Rate flashcard (Again / Got it)"],
-            ].map(([keys, desc]) => (
-              <div
-                key={keys}
-                className="flex min-h-11 items-center justify-between gap-3 border-b border-line px-4 py-2 text-sm last:border-b-0"
-              >
-                <span className="text-ink">{desc}</span>
-                <kbd className="rounded-lg border border-line bg-paper px-2 py-0.5 text-xs font-medium text-muted">
-                  {keys}
-                </kbd>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      {activeCategory === "sound" ? <SoundPanel study={study} /> : null}
+
+      {activeCategory === "shortcuts" ? <KeybindsPanel study={study} /> : null}
 
       {activeCategory === "accessibility" ? (
         <div className="flex flex-col gap-3">
@@ -1242,9 +1227,11 @@ async function extractFileSafe(file: File): Promise<{ name: string; text: string
 }
 
 
+const SHARED_ENCODER = new TextEncoder();
+
 function StoragePanel({ study }: { study: ReturnType<typeof useStudy> }) {
   const sizes = useMemo(() => {
-    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value ?? "")).length;
+    const bytes = (value: unknown) => SHARED_ENCODER.encode(JSON.stringify(value ?? "")).length;
     const fmt = (b: number) => (b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`);
     const decksB = bytes(study.decks);
     const attemptsB = bytes(study.attempts);
@@ -1344,6 +1331,257 @@ function StoragePanel({ study }: { study: ReturnType<typeof useStudy> }) {
         >
           Prune rounds &gt; 90 days
         </Button>
+      </div>
+    </div>
+  );
+}
+
+
+function KeybindsPanel({ study }: { study: ReturnType<typeof useStudy> }) {
+  const [capturing, setCapturing] = useState<KeybindAction | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!capturing) return;
+    function onKey(event: KeyboardEvent) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        setCapturing(null);
+        setWarning(null);
+        return;
+      }
+      const combo = formatKeyEvent(event);
+      if (!combo) return;
+      const conflict = KEYBIND_LABELS.find(
+        (item) =>
+          item.action !== capturing &&
+          study.settings.keybinds[item.action].toLowerCase() === combo.toLowerCase(),
+      );
+      if (conflict) {
+        setWarning(`${displayKeybind(combo)} is already bound to “${conflict.label}”. Pick another key or swap it.`);
+      } else {
+        setWarning(null);
+      }
+      void study.patchSettings({
+        keybinds: { ...study.settings.keybinds, [capturing]: combo },
+      });
+      setCapturing(null);
+    }
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [capturing, study]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <SwitchRow
+        title="Enable quiz & flashcard hotkeys"
+        description="Turn off if you prefer clicking without accidental key presses."
+        checked={study.settings.quizHotkeys}
+        onToggle={() => void study.patchSettings({ quizHotkeys: !study.settings.quizHotkeys })}
+      />
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted">
+          Click any key pill below, then press the new key or shortcut (Esc cancels).
+        </p>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            void study.patchSettings({ keybinds: { ...DEFAULT_KEYBINDS } });
+            setWarning(null);
+            setCapturing(null);
+            study.setNotice("Reset all keybinds to defaults.");
+          }}
+        >
+          Reset defaults
+        </Button>
+      </div>
+      {warning ? (
+        <p className="rounded-xl border border-bad bg-bad-soft px-3 py-2 text-xs text-bad">
+          {warning}
+        </p>
+      ) : null}
+      <div className="overflow-hidden rounded-2xl border border-line bg-sheet">
+        {KEYBIND_LABELS.map((item) => {
+          const isCapturing = capturing === item.action;
+          const binding = study.settings.keybinds[item.action];
+          return (
+            <div
+              key={item.action}
+              className="flex min-h-12 items-center justify-between gap-3 border-b border-line px-4 py-2 text-sm last:border-b-0"
+            >
+              <div className="min-w-0">
+                <p className="text-ink">{item.label}</p>
+                <p className="text-xs text-muted">{item.scope}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setWarning(null);
+                  setCapturing(isCapturing ? null : item.action);
+                }}
+                className={`min-h-8 shrink-0 rounded-lg border px-3 py-1 text-xs font-medium transition ${
+                  isCapturing
+                    ? "border-accent bg-accent text-accent-ink"
+                    : "border-line bg-paper text-ink hover:border-accent"
+                }`}
+              >
+                {isCapturing ? "Press a key…" : displayKeybind(binding)}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SoundPanel({ study }: { study: ReturnType<typeof useStudy> }) {
+  const cues: { key: "correct" | "wrong" | "done"; label: string }[] = [
+    { key: "correct", label: "Correct answer" },
+    { key: "wrong", label: "Wrong answer" },
+    { key: "done", label: "Round complete" },
+  ];
+
+  function handleUpload(cue: "correct" | "wrong" | "done", file: File | undefined) {
+    if (!file) return;
+    if (file.size > MAX_SOUND_BYTES) {
+      study.setNotice("Audio clip must be 2 MB or smaller.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl.startsWith("data:audio/")) {
+        study.setNotice("Please choose an .mp3, .wav, or .ogg audio file.");
+        return;
+      }
+      void study.patchSettings({
+        soundCues: true,
+        customSounds: { ...study.settings.customSounds, [cue]: dataUrl },
+      });
+      study.setNotice(`Saved custom sound for ${cue}.`);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <SwitchRow
+        title="Enable sound cues"
+        description="Plays subtle feedback chimes (or your uploaded clips) during quizzes and flashcards."
+        checked={study.settings.soundCues}
+        onToggle={() => void study.patchSettings({ soundCues: !study.settings.soundCues })}
+      />
+      <SwitchRow
+        title="Flashcard flip sound"
+        description="Soft subtle tap when flipping a flashcard."
+        checked={study.settings.soundFlip}
+        onToggle={() => void study.patchSettings({ soundFlip: !study.settings.soundFlip })}
+      />
+
+      <div className="flex flex-col gap-2 rounded-2xl border border-line bg-sheet p-4">
+        <div className="flex items-center justify-between text-sm">
+          <span className="font-medium text-ink">Volume</span>
+          <span className="tabular-nums text-muted">{study.settings.soundVolume}%</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={study.settings.soundVolume}
+          onChange={(event) =>
+            void study.patchSettings({ soundVolume: Number(event.target.value) })
+          }
+          aria-label="Sound volume"
+          className="w-full accent-[var(--color-accent)]"
+        />
+      </div>
+
+      <div className="flex flex-col gap-2 rounded-2xl border border-line bg-sheet p-4">
+        <p className="text-sm font-medium text-ink">Built-in synth sound pack (0 KB)</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {SOUND_PACKS.map((pack) => {
+            const active = study.settings.soundPack === pack.id;
+            return (
+              <button
+                key={pack.id}
+                type="button"
+                onClick={() => {
+                  void study.patchSettings({ soundPack: pack.id as SoundPackId });
+                  playSound("correct", { pack: pack.id as SoundPackId, volume: study.settings.soundVolume });
+                }}
+                aria-pressed={active}
+                className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                  active ? "border-accent bg-paper" : "border-line bg-paper/60 hover:border-accent"
+                }`}
+              >
+                <span className="text-sm font-medium text-ink">{pack.name}</span>
+                <span className="text-xs text-muted">{pack.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2 rounded-2xl border border-line bg-sheet p-4">
+        <div>
+          <p className="text-sm font-medium text-ink">Custom audio clips (optional)</p>
+          <p className="text-xs text-muted">Upload your own .mp3, .wav, or .ogg files (up to 2 MB each, stored offline).</p>
+        </div>
+        {cues.map(({ key, label }) => {
+          const hasCustom = Boolean(study.settings.customSounds?.[key]);
+          return (
+            <div
+              key={key}
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 first:border-t-0 first:pt-0"
+            >
+              <span className="text-sm text-ink">
+                {label}{" "}
+                <span className="text-xs text-muted">{hasCustom ? "(custom)" : "(built-in)"}</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    playSound(key, {
+                      pack: study.settings.soundPack,
+                      volume: study.settings.soundVolume,
+                      customSounds: study.settings.customSounds,
+                    })
+                  }
+                >
+                  Test
+                </Button>
+                <label className="inline-flex min-h-10 cursor-pointer items-center rounded-xl border border-line bg-paper px-3 text-xs font-medium text-ink hover:border-accent">
+                  Upload
+                  <input
+                    type="file"
+                    accept="audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg"
+                    className="sr-only"
+                    onChange={(event) => {
+                      handleUpload(key, event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+                {hasCustom ? (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      const next = { ...study.settings.customSounds };
+                      delete next[key];
+                      void study.patchSettings({ customSounds: next });
+                      study.setNotice(`Reset ${label} sound to built-in.`);
+                    }}
+                  >
+                    Reset
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

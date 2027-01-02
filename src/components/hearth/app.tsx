@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   BarChart3,
   BookOpen,
@@ -18,13 +18,14 @@ import {
   Sun,
   X,
 } from "lucide-react";
+import { displayKeybind, matchesKeybind } from "@/lib/study/keys";
 import { StudyProvider, useStudy } from "@/components/hearth/study-context";
 import { Library as LibraryView } from "@/components/hearth/library";
-import { Quiz } from "@/components/hearth/quiz";
-import { Reader } from "@/components/hearth/reader";
-import { Scores } from "@/components/hearth/scores";
-import { SettingsView } from "@/components/hearth/settings-view";
-import { CommandPalette } from "@/components/hearth/palette";
+const Quiz = lazy(() => import("@/components/hearth/quiz").then((m) => ({ default: m.Quiz })));
+const Reader = lazy(() => import("@/components/hearth/reader").then((m) => ({ default: m.Reader })));
+const Scores = lazy(() => import("@/components/hearth/scores").then((m) => ({ default: m.Scores })));
+const SettingsView = lazy(() => import("@/components/hearth/settings-view").then((m) => ({ default: m.SettingsView })));
+const CommandPalette = lazy(() => import("@/components/hearth/palette").then((m) => ({ default: m.CommandPalette })));
 import { Splash } from "@/components/hearth/splash";
 import { Startup } from "@/components/hearth/startup";
 import { UpdateModal } from "@/components/hearth/update-modal";
@@ -146,18 +147,18 @@ function Shell() {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "F11") {
+      if (matchesKeybind(event, study.settings.keybinds.fullscreen)) {
         event.preventDefault();
         setFullscreen((prev) => !prev);
         void runWindowAction("fullscreen");
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      } else if (matchesKeybind(event, study.settings.keybinds.palette)) {
         event.preventDefault();
         setPaletteOpen((open) => !open);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [study.settings.keybinds.fullscreen, study.settings.keybinds.palette]);
 
   function togglePin() {
     const nextAutoHide = !autoHide;
@@ -196,7 +197,11 @@ function Shell() {
         </>
       ) : null}
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {paletteOpen ? (
+        <Suspense fallback={null}>
+          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+        </Suspense>
+      ) : null}
       {/* Desktop Sidebar (pinned or hover-reveal overlay) */}
       <aside
         onMouseEnter={() => autoHide && setHovered(true)}
@@ -235,7 +240,7 @@ function Shell() {
               <Search className="size-3.5" aria-hidden="true" />
               Jump
             </span>
-            <kbd className="text-[10px] opacity-70">Ctrl K</kbd>
+            <kbd className="text-[10px] opacity-70">{displayKeybind(study.settings.keybinds.palette)}</kbd>
           </button>
           <button
             type="button"
@@ -339,11 +344,13 @@ function Shell() {
             </div>
           ) : null}
           {!study.ready ? <p className="text-muted">Opening the desk…</p> : null}
-          {study.view === "library" ? <LibraryView /> : null}
-          {study.view === "read" ? <Reader /> : null}
-          {study.view === "quiz" ? <Quiz /> : null}
-          {study.view === "scores" ? <Scores /> : null}
-          {study.view === "settings" ? <SettingsView /> : null}
+          <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
+            {study.view === "library" ? <LibraryView /> : null}
+            {study.view === "read" ? <Reader /> : null}
+            {study.view === "quiz" ? <Quiz /> : null}
+            {study.view === "scores" ? <Scores /> : null}
+            {study.view === "settings" ? <SettingsView /> : null}
+          </Suspense>
         </main>
         {study.locked ? null : (
           <nav className="dock fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-cover-raise bg-cover text-cover-muted md:hidden">

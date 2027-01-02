@@ -31,6 +31,13 @@ export function Scores() {
     const today = dayKey(Date.now());
     let todayTotal = 0;
 
+    for (const deck of study.decks) {
+      for (const question of deck.questions) {
+        qMap.set(question.id, { question, deckTitle: deck.title });
+      }
+    }
+
+    const myRecent: { id: string; pct: number; title: string }[] = [];
     for (const attempt of attempts) {
       const seat = seats.get(attempt.seat) ?? { score: 0, total: 0, rounds: 0 };
       seat.score += attempt.score;
@@ -38,12 +45,30 @@ export function Scores() {
       seat.rounds += 1;
       seats.set(attempt.seat, seat);
 
-      if (attempt.seat === study.seatName) {
-        const dk = dayKey(attempt.finishedAt);
-        activeDays.add(dk);
-        if (dk === today) todayTotal += attempt.total;
+      if (attempt.seat !== study.seatName) continue;
+      const dk = dayKey(attempt.finishedAt);
+      activeDays.add(dk);
+      if (dk === today) todayTotal += attempt.total;
+      if (myRecent.length < 12 && attempt.total > 0) {
+        myRecent.push({
+          id: attempt.id,
+          pct: Math.round((attempt.score / attempt.total) * 100),
+          title: attempt.deckTitle,
+        });
+      }
+      for (const answer of attempt.answers) {
+        const meta = qMap.get(answer.questionId);
+        if (!meta) continue;
+        const row = topics.get(meta.question.topic) ?? { wrong: 0, seen: 0, deckIds: new Set<string>() };
+        row.seen += 1;
+        row.deckIds.add(
+          attempt.deckId !== "all" ? attempt.deckId : study.decks.find((d) => d.title === meta.deckTitle)?.id ?? "all",
+        );
+        if (!answer.correct) row.wrong += 1;
+        topics.set(meta.question.topic, row);
       }
     }
+    myRecent.reverse();
 
     // Consecutive-day streak ending today or yesterday
     let streak = 0;
@@ -54,37 +79,6 @@ export function Scores() {
     while (activeDays.has(dayKey(cursor.getTime()))) {
       streak += 1;
       cursor.setDate(cursor.getDate() - 1);
-    }
-
-    const myRecent = attempts
-      .filter((a) => a.seat === study.seatName && a.total > 0)
-      .slice(0, 12)
-      .reverse()
-      .map((a) => ({
-        id: a.id,
-        pct: Math.round((a.score / a.total) * 100),
-        title: a.deckTitle,
-      }));
-
-    for (const deck of study.decks) {
-      const topicOf = new Map<string, string>();
-      for (const question of deck.questions) {
-        topicOf.set(question.id, question.topic);
-        qMap.set(question.id, { question, deckTitle: deck.title });
-      }
-      for (const attempt of attempts) {
-        if (attempt.seat !== study.seatName) continue;
-        if (attempt.deckId !== deck.id && attempt.deckId !== "all") continue;
-        for (const answer of attempt.answers) {
-          const topic = topicOf.get(answer.questionId);
-          if (!topic) continue;
-          const row = topics.get(topic) ?? { wrong: 0, seen: 0, deckIds: new Set<string>() };
-          row.seen += 1;
-          row.deckIds.add(deck.id);
-          if (!answer.correct) row.wrong += 1;
-          topics.set(topic, row);
-        }
-      }
     }
 
     const weakest = [...topics.entries()]

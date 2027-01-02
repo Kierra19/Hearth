@@ -1,5 +1,7 @@
 import type { Attempt, CornerStyleId, Deck, FontPresetId, Profile, Question, QuestionMode, QuestionType, Section, Settings, TextSizeId, ThemeColors, ThemePresetId } from "@/lib/study/types";
 import { isValidImageDataUrl } from "@/lib/study/images";
+import { DEFAULT_KEYBINDS, type KeybindAction, type KeybindMap } from "@/lib/study/keys";
+import { isValidAudioDataUrl, type CustomSounds, type SoundPackId } from "@/lib/study/sound";
 import { defaultSettings, defaultThemeColors, MAX_QUESTIONS, MAX_SECTIONS, QUIZ_LENGTHS } from "@/lib/study/types";
 import { HEX_RE } from "@/lib/study/themes";
 
@@ -199,6 +201,7 @@ const VALID_FONTS = new Set<FontPresetId>(["system", "editorial", "modern", "cla
 const VALID_MODES = new Set<QuestionMode>(["mcq-tf", "all", "mcq", "tf", "short"]);
 const VALID_TEXT_SIZES = new Set<TextSizeId>(["compact", "default", "large"]);
 const VALID_CORNERS = new Set<CornerStyleId>(["sharp", "soft", "round"]);
+const VALID_SOUND_PACKS = new Set<SoundPackId>(["chime", "marimba", "pop", "tick", "retro"]);
 
 function hexOr(value: unknown, fallback: string): string {
   return typeof value === "string" && HEX_RE.test(value) ? value.toLowerCase() : fallback;
@@ -296,6 +299,29 @@ export function toSettings(input: unknown): Settings {
     textSize: typeof row.textSize === "string" && VALID_TEXT_SIZES.has(row.textSize as TextSizeId) ? (row.textSize as TextSizeId) : defaultSettings.textSize,
     cornerStyle: typeof row.cornerStyle === "string" && VALID_CORNERS.has(row.cornerStyle as CornerStyleId) ? (row.cornerStyle as CornerStyleId) : defaultSettings.cornerStyle,
     soundCues: typeof row.soundCues === "boolean" ? row.soundCues : defaultSettings.soundCues,
+    soundPack: typeof row.soundPack === "string" && VALID_SOUND_PACKS.has(row.soundPack as SoundPackId) ? (row.soundPack as SoundPackId) : defaultSettings.soundPack,
+    soundVolume: typeof row.soundVolume === "number" && Number.isFinite(row.soundVolume) ? Math.max(0, Math.min(100, Math.round(row.soundVolume))) : defaultSettings.soundVolume,
+    soundFlip: typeof row.soundFlip === "boolean" ? row.soundFlip : defaultSettings.soundFlip,
+    customSounds: (() => {
+      const cs = rec(row.customSounds);
+      if (!cs) return {} as CustomSounds;
+      const out: CustomSounds = {};
+      if (isValidAudioDataUrl(cs.correct)) out.correct = cs.correct;
+      if (isValidAudioDataUrl(cs.wrong)) out.wrong = cs.wrong;
+      if (isValidAudioDataUrl(cs.done)) out.done = cs.done;
+      return out;
+    })(),
+    keybinds: (() => {
+      const kb = rec(row.keybinds);
+      const out: KeybindMap = { ...DEFAULT_KEYBINDS };
+      if (!kb) return out;
+      for (const action of Object.keys(DEFAULT_KEYBINDS) as KeybindAction[]) {
+        if (typeof kb[action] === "string" && kb[action].length <= 24) {
+          out[action] = kb[action] as string;
+        }
+      }
+      return out;
+    })(),
     dailyGoal: typeof row.dailyGoal === "number" && row.dailyGoal >= 5 && row.dailyGoal <= 300 ? Math.round(row.dailyGoal) : defaultSettings.dailyGoal,
     quizHotkeys: typeof row.quizHotkeys === "boolean" ? row.quizHotkeys : defaultSettings.quizHotkeys,
     showQuizTopic: typeof row.showQuizTopic === "boolean" ? row.showQuizTopic : defaultSettings.showQuizTopic,

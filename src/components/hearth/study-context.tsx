@@ -633,11 +633,17 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setNotice("The desk is clear.");
   }, []);
 
-  const active = decks.find((deck) => deck.id === activeId) ?? null;
-  const activeProfile =
-    settings.profiles.find((profile) => profile.id === settings.activeProfileId) ??
-    settings.profiles[0] ??
-    null;
+  const active = useMemo(
+    () => decks.find((deck) => deck.id === activeId) ?? null,
+    [decks, activeId],
+  );
+  const activeProfile = useMemo(
+    () =>
+      settings.profiles.find((profile) => profile.id === settings.activeProfileId) ??
+      settings.profiles[0] ??
+      null,
+    [settings.profiles, settings.activeProfileId],
+  );
   const seatName = activeProfile?.name || "You";
 
   const api = useMemo<StudyApi>(

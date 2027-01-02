@@ -1,3 +1,7 @@
+import type { KeybindMap } from "@/lib/study/keys";
+import { DEFAULT_KEYBINDS } from "@/lib/study/keys";
+import type { CustomSounds, SoundPackId } from "@/lib/study/sound";
+
 export type QuestionType = "mcq" | "tf" | "short";
 
 export type QuestionMode = "mcq-tf" | "all" | "mcq" | "tf" | "short";
@@ -107,6 +111,11 @@ export type Settings = {
   textSize: TextSizeId;
   cornerStyle: CornerStyleId;
   soundCues: boolean;
+  soundPack: SoundPackId;
+  soundVolume: number;
+  soundFlip: boolean;
+  customSounds: CustomSounds;
+  keybinds: KeybindMap;
   dailyGoal: number;
   quizHotkeys: boolean;
   showQuizTopic: boolean;
@@ -149,6 +158,11 @@ export const defaultSettings: Settings = {
   textSize: "default",
   cornerStyle: "soft",
   soundCues: false,
+  soundPack: "chime",
+  soundVolume: 70,
+  soundFlip: true,
+  customSounds: {},
+  keybinds: { ...DEFAULT_KEYBINDS },
   dailyGoal: 20,
   quizHotkeys: true,
   showQuizTopic: true,

@@ -25,19 +25,30 @@ export function Library() {
   const [mergeIds, setMergeIds] = useState<string[]>([]);
   const [mergeTitle, setMergeTitle] = useState("");
 
-  const allFolders = [
-    ...new Set([
-      ...(study.settings.folders ?? []),
-      ...study.decks.map((d) => d.folder ?? "").filter(Boolean),
-    ]),
-  ].sort((a, b) => a.localeCompare(b));
+  const { allFolders, folderCounts, unfiledCount } = useMemo(() => {
+    const counts = new Map<string, number>();
+    let unfiled = 0;
+    const names = new Set<string>(study.settings.folders ?? []);
+    for (const deck of study.decks) {
+      if (deck.folder) {
+        names.add(deck.folder);
+        counts.set(deck.folder, (counts.get(deck.folder) ?? 0) + 1);
+      } else {
+        unfiled += 1;
+      }
+    }
+    return {
+      allFolders: [...names].sort((a, b) => a.localeCompare(b)),
+      folderCounts: counts,
+      unfiledCount: unfiled,
+    };
+  }, [study.settings.folders, study.decks]);
 
   const activeFolder =
     selectedFolder === "__all__" || selectedFolder === "__unfiled__" || allFolders.includes(selectedFolder)
       ? selectedFolder
       : "__all__";
 
-  const unfiledCount = study.decks.filter((d) => !d.folder).length;
   const normalizedQuery = query.trim().toLowerCase();
 
   async function createFolder() {
@@ -112,15 +123,26 @@ export function Library() {
   const empty = study.ready && study.decks.length === 0;
   const deckStats = useMemo(() => {
     const dueByDeckId = new Map<string, number>();
+    const latestByDeckId = new Map<string, { score: number; total: number }>();
     let totalQuestions = 0;
+    let totalDue = 0;
+    let latest: { score: number; total: number } | null = null;
+    for (const attempt of study.attempts) {
+      if (attempt.seat !== study.seatName) continue;
+      if (!latest) latest = { score: attempt.score, total: attempt.total };
+      if (!latestByDeckId.has(attempt.deckId)) {
+        latestByDeckId.set(attempt.deckId, { score: attempt.score, total: attempt.total });
+      }
+    }
     for (const deck of study.decks) {
       totalQuestions += deck.questions.length;
-      dueByDeckId.set(deck.id, dueQuestionIds(study.attempts, [deck], deck.id, study.seatName).size);
+      const due = dueQuestionIds(study.attempts, [deck], deck.id, study.seatName).size;
+      dueByDeckId.set(deck.id, due);
+      totalDue += due;
     }
-    const totalDue = dueQuestionIds(study.attempts, study.decks, "all", study.seatName).size;
-    const latest = study.attempts.find((a) => a.seat === study.seatName);
     return {
       dueByDeckId,
+      latestByDeckId,
       totalQuestions,
       totalDue,
       latestScore: latest ? `${latest.score}/${latest.total}` : "—",
@@ -279,7 +301,7 @@ export function Library() {
               All ({study.decks.length})
             </button>
             {allFolders.map((folder) => {
-              const count = study.decks.filter((d) => d.folder === folder).length;
+              const count = folderCounts.get(folder) ?? 0;
               const on = activeFolder === folder;
               return (
                 <div key={folder} className="inline-flex items-center">
@@ -490,9 +512,7 @@ export function Library() {
       {visibleDecks.length > 0 ? (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {visibleDecks.map((deck) => {
-            const last = study.attempts.find(
-              (attempt) => attempt.deckId === deck.id && attempt.seat === study.seatName,
-            );
+            const last = deckStats.latestByDeckId.get(deck.id);
             const due = deckStats.dueByDeckId.get(deck.id) ?? 0;
             return (
               <li

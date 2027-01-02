@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Flag } from "lucide-react";
 import { isCorrect } from "@/lib/study/grade";
+import { displayKeybind, matchesKeybind } from "@/lib/study/keys";
 import { playSound } from "@/lib/study/sound";
 import { dueQuestionIds } from "@/lib/study/due";
 import type { AnswerRecord, Attempt, Question, QuestionMode } from "@/lib/study/types";
@@ -221,9 +222,12 @@ export function Quiz() {
   const [flashFlipped, setFlashFlipped] = useState(false);
   const [flashMastered, setFlashMastered] = useState(0);
   const [flashTotal, setFlashTotal] = useState(0);
+  const [flashReverse, setFlashReverse] = useState(false);
+  const [flashHistory, setFlashHistory] = useState<{ queue: Item[]; mastered: number }[]>([]);
   const [timerMinutes, setTimerMinutes] = useState(study.settings.defaultTimerMinutes ?? 0);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const autoAdvanceRef = useRef<number | null>(null);
+  const lastSavedKeyRef = useRef<string>("");
 
   function clearAutoAdvance() {
     if (autoAdvanceRef.current !== null) {
@@ -272,6 +276,7 @@ export function Quiz() {
         setFlashQueue(cards);
         setFlashFlipped(false);
         setFlashMastered(0);
+        setFlashHistory([]);
         setFlashTotal(cards.length);
         study.setLocked(false);
         setPhase("flashcards");
@@ -287,6 +292,9 @@ export function Quiz() {
     if ((phase === "ask" || phase === "reveal") && items.length > 0) {
       const resumeIndex = phase === "reveal" ? index + 1 : index;
       if (resumeIndex < items.length) {
+        const saveKey = `${startedAt}:${resumeIndex}:${items.length}`;
+        if (lastSavedKeyRef.current === saveKey) return;
+        lastSavedKeyRef.current = saveKey;
         const snapshot: PausedQuiz = {
           source,
           mode,
@@ -384,6 +392,7 @@ export function Quiz() {
     setFlashQueue(cards);
     setFlashFlipped(false);
     setFlashMastered(0);
+    setFlashHistory([]);
     setFlashTotal(cards.length);
     study.setLocked(false);
     setPhase("flashcards");
@@ -392,12 +401,22 @@ export function Quiz() {
   function rateFlashcard(gotIt: boolean) {
     const [head, ...rest] = flashQueue;
     if (!head) return;
+    setFlashHistory((prev) => [...prev.slice(-19), { queue: flashQueue, mastered: flashMastered }]);
     if (gotIt) {
       setFlashMastered((value) => value + 1);
       setFlashQueue(rest);
     } else {
       setFlashQueue([...rest, head]);
     }
+    setFlashFlipped(false);
+  }
+
+  function undoFlashcard() {
+    const prev = flashHistory[flashHistory.length - 1];
+    if (!prev) return;
+    setFlashQueue(prev.queue);
+    setFlashMastered(prev.mastered);
+    setFlashHistory((h) => h.slice(0, -1));
     setFlashFlipped(false);
   }
 
@@ -411,7 +430,7 @@ export function Quiz() {
   function gradeCurrent() {
     if (!current) return;
     const correct = isCorrect(current.question, given);
-    if (study.settings.soundCues) playSound(correct ? "correct" : "wrong");
+    if (study.settings.soundCues) playSound(correct ? "correct" : "wrong", { pack: study.settings.soundPack, volume: study.settings.soundVolume, customSounds: study.settings.customSounds });
     const next = [...records, { questionId: current.question.id, given, correct }];
     setRecords(next);
     if (study.settings.reveal) {
@@ -431,7 +450,7 @@ export function Quiz() {
   function advance(nextRecords: AnswerRecord[]) {
     clearAutoAdvance();
     if (index + 1 >= items.length) {
-      if (study.settings.soundCues) playSound("done");
+      if (study.settings.soundCues) playSound("done", { pack: study.settings.soundPack, volume: study.settings.soundVolume, customSounds: study.settings.customSounds });
       setSecondsLeft(null);
       study.setLocked(false);
       setPhase("done");
@@ -535,16 +554,23 @@ export function Quiz() {
         if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
         const head = flashQueue[0];
         if (!head) return;
-        if (event.key === " " || event.key === "Enter") {
+        const kb = study.settings.keybinds;
+        if (matchesKeybind(event, kb.flip)) {
           event.preventDefault();
+          if (study.settings.soundCues && study.settings.soundFlip) {
+            playSound("flip", { pack: study.settings.soundPack, volume: study.settings.soundVolume });
+          }
           setFlashFlipped((f) => !f);
-        } else if (event.key.toLowerCase() === "f") {
+        } else if (matchesKeybind(event, kb.flag)) {
           event.preventDefault();
           study.toggleFlag(head.question.id);
-        } else if (flashFlipped && event.key === "1") {
+        } else if (matchesKeybind(event, kb.flashUndo)) {
+          event.preventDefault();
+          undoFlashcard();
+        } else if (flashFlipped && matchesKeybind(event, kb.flashAgain)) {
           event.preventDefault();
           rateFlashcard(false);
-        } else if (flashFlipped && event.key === "2") {
+        } else if (flashFlipped && matchesKeybind(event, kb.flashGotIt)) {
           event.preventDefault();
           rateFlashcard(true);
         }
@@ -557,17 +583,18 @@ export function Quiz() {
       const target = event.target;
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
       if (!current) return;
-      if (phase === "reveal" && event.key === "Enter") {
+      const kb = study.settings.keybinds;
+      if (phase === "reveal" && matchesKeybind(event, kb.check)) {
         event.preventDefault();
         advance(records);
         return;
       }
-      if (phase === "ask" && event.key === "Enter" && given && current.question.type !== "short") {
+      if (phase === "ask" && matchesKeybind(event, kb.check) && given && current.question.type !== "short") {
         event.preventDefault();
         gradeCurrent();
         return;
       }
-      if (event.key.toLowerCase() === "f") {
+      if (matchesKeybind(event, kb.flag)) {
         event.preventDefault();
         study.toggleFlag(current.question.id);
         return;
@@ -826,6 +853,29 @@ export function Quiz() {
             {flashMastered} / {flashTotal} got it · {flashQueue.length} left
           </p>
           <div className="flex items-center gap-2">
+            {flashHistory.length > 0 ? (
+              <button
+                type="button"
+                onClick={undoFlashcard}
+                title="Undo last rating (Z)"
+                className="inline-flex min-h-9 items-center rounded-full border border-line bg-sheet px-3 text-xs font-medium text-muted hover:text-ink"
+              >
+                Undo (Z)
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setFlashReverse((r) => !r)}
+              aria-pressed={flashReverse}
+              title="Swap front & back sides"
+              className={`inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-medium ${
+                flashReverse
+                  ? "border-accent bg-accent text-accent-ink"
+                  : "border-line bg-sheet text-muted hover:text-ink"
+              }`}
+            >
+              {flashReverse ? "A → Q" : "Q → A"}
+            </button>
             <button
               type="button"
               onClick={() => study.toggleFlag(head.question.id)}
@@ -857,9 +907,15 @@ export function Quiz() {
           className="flex min-h-[260px] w-full flex-col items-start justify-center gap-4 rounded-3xl border border-line bg-sheet p-8 text-left transition hover:border-accent"
         >
           <p className="text-xs font-medium uppercase tracking-wide text-accent">
-            {flashFlipped ? "Answer" : `${head.deckTitle} · ${head.question.topic}`}
+            {flashFlipped
+              ? flashReverse
+                ? `${head.deckTitle} › ${head.question.topic} · Question`
+                : `${head.deckTitle} › ${head.question.topic} · Answer`
+              : flashReverse
+                ? `${head.deckTitle} › ${head.question.topic} · Answer`
+                : `${head.deckTitle} › ${head.question.topic}`}
           </p>
-          {flashFlipped ? (
+          {flashFlipped !== flashReverse ? (
             <>
               <p className="font-serif text-3xl text-ink">{head.question.answer}</p>
               {head.question.explanation ? (
@@ -1077,7 +1133,7 @@ export function Quiz() {
           {current.question.explanation ? ` ${current.question.explanation}` : ""}
         </p>
       ) : (
-        <p className="text-sm text-muted">Keys 1–4 pick a choice. Enter checks. F flags for later.</p>
+        <p className="text-sm text-muted">Keys 1–4 pick a choice · {displayKeybind(study.settings.keybinds.check)} checks · {displayKeybind(study.settings.keybinds.flag)} flags.</p>
       )}
     </div>
   );
