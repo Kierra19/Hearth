@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.7";
+export const APP_VERSION = "1.0.8";
 export const APP_RELEASE_DATE = "2027-01-02";
 
 const SKIPPED_VERSION_KEY = "hearth:skipped-update-version";
@@ -39,6 +39,20 @@ export type UpdateStatus =
   | { state: "unavailable"; message: string };
 
 export const CURRENT_RELEASE_NOTES = `### Added
+- Ctrl+K Quick Jump command palette to leap to any deck, view, theme toggle, or profile from the keyboard
+- One-click Light / Dark (Mono ↔ Midnight) toggle right in the sidebar
+- Per-profile theme and font memory — switching profiles restores each person’s saved look automatically
+- Typography & density controls in Settings (Text size, Corner style, Daily goal, and optional Web Audio sound cues)
+- Inline SVG score trend chart, daily study streak counter, and daily goal bar in Scores
+- Optional Exam timer in Quiz setup (10, 20, 30, or 60 minutes) with auto-submit when time runs out
+
+### Changed
+- Version bumped to v1.0.8
+
+### Fixed
+- Zero extra audio or chart dependencies added — stays lightweight and 100% offline`;
+
+export const V1_0_7_RELEASE_NOTES = `### Added
 - Reader search bar to filter reviewer sections and Question bank items by keyword or topic
 - Scroll-spy active heading highlight and section "Mark done" checkmarks in the sticky Contents rail
 - In-app deck and question editor inside the Reader (edit title/subject, edit or delete questions, or add new questions manually)
@@ -134,7 +148,8 @@ export const V1_0_0_RELEASE_NOTES = `### Added
 - XSS-safe HTML reviewer exports`;
 
 export const BUILTIN_UPDATE_LOG: UpdateLogEntry[] = [
-  { version: "1.0.7", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.8", date: "2027-01-02", notes: CURRENT_RELEASE_NOTES },
+  { version: "1.0.7", date: "2027-01-02", notes: V1_0_7_RELEASE_NOTES },
   { version: "1.0.6", date: "2027-01-02", notes: V1_0_6_RELEASE_NOTES },
   { version: "1.0.5", date: "2027-01-02", notes: V1_0_5_RELEASE_NOTES },
   { version: "1.0.4", date: "2027-01-02", notes: V1_0_4_RELEASE_NOTES },

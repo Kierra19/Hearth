@@ -8,11 +8,14 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Moon,
   PanelLeft,
+  Search,
   Pin,
   PinOff,
   Settings,
   Square,
+  Sun,
   X,
 } from "lucide-react";
 import { StudyProvider, useStudy } from "@/components/hearth/study-context";
@@ -21,6 +24,7 @@ import { Quiz } from "@/components/hearth/quiz";
 import { Reader } from "@/components/hearth/reader";
 import { Scores } from "@/components/hearth/scores";
 import { SettingsView } from "@/components/hearth/settings-view";
+import { CommandPalette } from "@/components/hearth/palette";
 import { Splash } from "@/components/hearth/splash";
 import { Startup } from "@/components/hearth/startup";
 import { UpdateModal } from "@/components/hearth/update-modal";
@@ -136,7 +140,9 @@ function Shell() {
   const autoHide = study.settings.sidebarAutoHide;
   const [hovered, setHovered] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const panelOpen = !autoHide || hovered;
+  const isDark = study.settings.themePreset === "midnight";
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -144,6 +150,9 @@ function Shell() {
         event.preventDefault();
         setFullscreen((prev) => !prev);
         void runWindowAction("fullscreen");
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -187,6 +196,7 @@ function Shell() {
         </>
       ) : null}
 
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       {/* Desktop Sidebar (pinned or hover-reveal overlay) */}
       <aside
         onMouseEnter={() => autoHide && setHovered(true)}
@@ -214,6 +224,35 @@ function Shell() {
           </button>
         </div>
         <Nav vertical onNavigate={() => autoHide && setHovered(false)} />
+        <div className="mt-auto flex items-center gap-1.5 pt-3">
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            title="Quick jump (Ctrl+K)"
+            className="flex h-9 flex-1 items-center justify-between gap-2 rounded-xl bg-cover-raise px-3 text-xs text-cover-muted hover:text-[var(--color-cover-text)]"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Search className="size-3.5" aria-hidden="true" />
+              Jump
+            </span>
+            <kbd className="text-[10px] opacity-70">Ctrl K</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              void study.patchSettings({ themePreset: isDark ? "mono" : "midnight" })
+            }
+            title={isDark ? "Switch to Light (Mono)" : "Switch to Dark (Midnight)"}
+            aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-cover-raise text-cover-muted hover:text-[var(--color-cover-text)]"
+          >
+            {isDark ? (
+              <Sun className="size-4" aria-hidden="true" />
+            ) : (
+              <Moon className="size-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
         <Seat />
         <div className="mt-4 flex items-center justify-between gap-1 border-t border-cover-raise pt-3">
           <button

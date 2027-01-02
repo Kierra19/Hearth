@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Flag } from "lucide-react";
 import { isCorrect } from "@/lib/study/grade";
+import { playSound } from "@/lib/study/sound";
 import { dueQuestionIds } from "@/lib/study/due";
 import type { AnswerRecord, Attempt, Question, QuestionMode } from "@/lib/study/types";
 import { QUESTION_MODES, QUIZ_LENGTHS } from "@/lib/study/types";
@@ -220,10 +221,26 @@ export function Quiz() {
   const [flashFlipped, setFlashFlipped] = useState(false);
   const [flashMastered, setFlashMastered] = useState(0);
   const [flashTotal, setFlashTotal] = useState(0);
+  const [timerMinutes, setTimerMinutes] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
 
   useEffect(() => {
     return () => study.setLocked(false);
   }, [study.setLocked]);
+
+  useEffect(() => {
+    if ((phase !== "ask" && phase !== "reveal") || secondsLeft === null) return;
+    if (secondsLeft <= 0) {
+      study.setNotice("Time is up — finishing your round.");
+      setSecondsLeft(null);
+      study.setLocked(false);
+      setPhase("done");
+      void finish(records);
+      return;
+    }
+    const id = window.setTimeout(() => setSecondsLeft((s) => (s === null ? null : s - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [phase, secondsLeft]);
 
   useEffect(() => {
     if (!study.quizPreset) return;
@@ -344,6 +361,7 @@ export function Quiz() {
     setRecords([]);
     setStartedAt(Date.now());
     setSaved(false);
+    setSecondsLeft(timerMinutes > 0 ? timerMinutes * 60 : null);
     study.setLocked(true);
     setPhase("ask");
   }
@@ -381,6 +399,7 @@ export function Quiz() {
   function gradeCurrent() {
     if (!current) return;
     const correct = isCorrect(current.question, given);
+    if (study.settings.soundCues) playSound(correct ? "correct" : "wrong");
     const next = [...records, { questionId: current.question.id, given, correct }];
     setRecords(next);
     if (study.settings.reveal) {
@@ -392,6 +411,8 @@ export function Quiz() {
 
   function advance(nextRecords: AnswerRecord[]) {
     if (index + 1 >= items.length) {
+      if (study.settings.soundCues) playSound("done");
+      setSecondsLeft(null);
       study.setLocked(false);
       setPhase("done");
       void finish(nextRecords);
@@ -712,6 +733,21 @@ export function Quiz() {
               : `${activeModeInfo.hint} · ${typedBase.length} matching`}
           </span>
         </label>
+        <label className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-ink">Exam timer (optional)</span>
+          <select
+            value={timerMinutes}
+            onChange={(event) => setTimerMinutes(Number(event.target.value))}
+            aria-label="Exam timer"
+            className={fieldClass}
+          >
+            <option value={0}>No timer (untimed)</option>
+            <option value={10}>10 minutes</option>
+            <option value={20}>20 minutes</option>
+            <option value={30}>30 minutes</option>
+            <option value={60}>60 minutes</option>
+          </select>
+        </label>
         <div className="flex flex-wrap gap-2">
           <Button onClick={begin} disabled={pool.length === 0} className="flex-1">
             {pool.length === 0
@@ -908,6 +944,15 @@ export function Quiz() {
           <p className="text-sm tabular-nums text-muted">
             {index + 1} / {items.length}
           </p>
+          {secondsLeft !== null ? (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ${
+                secondsLeft <= 60 ? "bg-bad-soft text-bad" : "border border-line bg-sheet text-ink"
+              }`}
+            >
+              {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}
+            </span>
+          ) : null}
           {streak >= 3 ? (
             <span className="rounded-full bg-good-soft px-2.5 py-0.5 text-xs font-medium tabular-nums text-good">
               {streak} in a row

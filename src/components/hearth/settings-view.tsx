@@ -569,6 +569,64 @@ export function SettingsView() {
               void study.patchSettings({ startupAnimation: !study.settings.startupAnimation })
             }
           />
+          <SwitchRow
+            title="Subtle sound cues"
+            description="Plays gentle Web Audio chimes for right, wrong, and finished rounds (0 KB audio files)."
+            checked={study.settings.soundCues}
+            onToggle={() =>
+              void study.patchSettings({ soundCues: !study.settings.soundCues })
+            }
+          />
+          <div className="grid gap-3 rounded-2xl border border-line bg-sheet p-4 sm:grid-cols-3">
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+              Text size
+              <select
+                value={study.settings.textSize}
+                onChange={(event) =>
+                  void study.patchSettings({
+                    textSize: event.target.value as "compact" | "default" | "large",
+                  })
+                }
+                className={fieldClass}
+              >
+                <option value="compact">Compact (14px)</option>
+                <option value="default">Default (15px)</option>
+                <option value="large">Reading (17px)</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+              Corner style
+              <select
+                value={study.settings.cornerStyle}
+                onChange={(event) =>
+                  void study.patchSettings({
+                    cornerStyle: event.target.value as "sharp" | "soft" | "round",
+                  })
+                }
+                className={fieldClass}
+              >
+                <option value="sharp">Sharp</option>
+                <option value="soft">Soft (Default)</option>
+                <option value="round">Round</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+              Daily goal
+              <select
+                value={study.settings.dailyGoal}
+                onChange={(event) =>
+                  void study.patchSettings({ dailyGoal: Number(event.target.value) })
+                }
+                className={fieldClass}
+              >
+                {[10, 20, 30, 50, 100].map((goal) => (
+                  <option key={goal} value={goal}>
+                    {goal} questions / day
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <Button variant="ghost" className="self-start" onClick={study.switchProfile}>
             Return to startup profile picker
           </Button>

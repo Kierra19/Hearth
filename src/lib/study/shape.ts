@@ -1,4 +1,4 @@
-import type { Attempt, Deck, FontPresetId, Profile, Question, QuestionMode, QuestionType, Section, Settings, ThemeColors, ThemePresetId } from "@/lib/study/types";
+import type { Attempt, CornerStyleId, Deck, FontPresetId, Profile, Question, QuestionMode, QuestionType, Section, Settings, TextSizeId, ThemeColors, ThemePresetId } from "@/lib/study/types";
 import { isValidImageDataUrl } from "@/lib/study/images";
 import { defaultSettings, defaultThemeColors, MAX_QUESTIONS, MAX_SECTIONS, QUIZ_LENGTHS } from "@/lib/study/types";
 import { HEX_RE } from "@/lib/study/themes";
@@ -197,6 +197,8 @@ export function toAttempt(input: unknown): Attempt | null {
 const VALID_PRESETS = new Set<ThemePresetId>(["mono", "hearth", "hof", "dottore", "sage", "midnight", "custom"]);
 const VALID_FONTS = new Set<FontPresetId>(["system", "editorial", "modern", "classic", "mono", "warm"]);
 const VALID_MODES = new Set<QuestionMode>(["mcq-tf", "all", "mcq", "tf", "short"]);
+const VALID_TEXT_SIZES = new Set<TextSizeId>(["compact", "default", "large"]);
+const VALID_CORNERS = new Set<CornerStyleId>(["sharp", "soft", "round"]);
 
 function hexOr(value: unknown, fallback: string): string {
   return typeof value === "string" && HEX_RE.test(value) ? value.toLowerCase() : fallback;
@@ -253,7 +255,9 @@ export function toSettings(input: unknown): Settings {
       if (seen.has(id)) continue;
       seen.add(id);
       const avatar = isValidImageDataUrl(p.avatar) ? p.avatar : undefined;
-      profiles.push({ id, name, avatar });
+      const pTheme = typeof p.themePreset === "string" && VALID_PRESETS.has(p.themePreset as ThemePresetId) ? (p.themePreset as ThemePresetId) : undefined;
+      const pFont = typeof p.fontPreset === "string" && VALID_FONTS.has(p.fontPreset as FontPresetId) ? (p.fontPreset as FontPresetId) : undefined;
+      profiles.push({ id, name, avatar, themePreset: pTheme, fontPreset: pFont });
       if (profiles.length >= 12) break;
     }
   } else if (legacyYou || legacyPartner) {
@@ -288,6 +292,10 @@ export function toSettings(input: unknown): Settings {
     fontPreset,
     sidebarAutoHide: typeof row.sidebarAutoHide === "boolean" ? row.sidebarAutoHide : defaultSettings.sidebarAutoHide,
     startupAnimation: typeof row.startupAnimation === "boolean" ? row.startupAnimation : defaultSettings.startupAnimation,
+    textSize: typeof row.textSize === "string" && VALID_TEXT_SIZES.has(row.textSize as TextSizeId) ? (row.textSize as TextSizeId) : defaultSettings.textSize,
+    cornerStyle: typeof row.cornerStyle === "string" && VALID_CORNERS.has(row.cornerStyle as CornerStyleId) ? (row.cornerStyle as CornerStyleId) : defaultSettings.cornerStyle,
+    soundCues: typeof row.soundCues === "boolean" ? row.soundCues : defaultSettings.soundCues,
+    dailyGoal: typeof row.dailyGoal === "number" && row.dailyGoal >= 5 && row.dailyGoal <= 300 ? Math.round(row.dailyGoal) : defaultSettings.dailyGoal,
     customColors: toThemeColors(row.customColors),
   };
 }

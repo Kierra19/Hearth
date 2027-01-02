@@ -160,7 +160,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   const patchSettings = useCallback(async (patch: Partial<Settings>) => {
     setSettings((current) => {
-      const next = { ...current, ...patch };
+      let nextProfiles = current.profiles;
+      if ((patch.themePreset || patch.fontPreset) && current.activeProfileId) {
+        nextProfiles = current.profiles.map((p) =>
+          p.id === current.activeProfileId
+            ? {
+                ...p,
+                themePreset: patch.themePreset ?? p.themePreset,
+                fontPreset: patch.fontPreset ?? p.fontPreset,
+              }
+            : p,
+        );
+      }
+      const next = { ...current, ...patch, profiles: patch.profiles ?? nextProfiles };
       void saveSettings(next).catch(() => setNotice("Could not save that setting."));
       return next;
     });
@@ -168,15 +180,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     applyTheme(settings.themePreset, settings.customColors, settings.fontPreset);
-  }, [settings.themePreset, settings.customColors, settings.fontPreset]);
+    const px = settings.textSize === "compact" ? "14px" : settings.textSize === "large" ? "17px" : "15px";
+    document.documentElement.style.fontSize = px;
+    document.documentElement.dataset.corner = settings.cornerStyle;
+  }, [settings.themePreset, settings.customColors, settings.fontPreset, settings.textSize, settings.cornerStyle]);
 
   const enterAs = useCallback(
     (profileId: string) => {
-      void patchSettings({ activeProfileId: profileId });
+      setSettings((current) => {
+        const chosen = current.profiles.find((p) => p.id === profileId);
+        const next: Settings = {
+          ...current,
+          activeProfileId: profileId,
+          themePreset: chosen?.themePreset ?? current.themePreset,
+          fontPreset: chosen?.fontPreset ?? current.fontPreset,
+        };
+        void saveSettings(next).catch(() => setNotice("Could not save that profile."));
+        return next;
+      });
       setEntered(true);
       setViewState("library");
     },
-    [patchSettings],
+    [],
   );
 
   const createProfile = useCallback(

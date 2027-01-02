@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Play } from "lucide-react";
+import { ChevronDown, ChevronUp, Flame, Play } from "lucide-react";
 import type { Question } from "@/lib/study/types";
 import { useStudy } from "@/components/hearth/study-context";
 
@@ -12,15 +12,24 @@ function formatAttemptDate(ts: number): string {
   }).format(ts);
 }
 
+function dayKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function Scores() {
   const study = useStudy();
   const attempts = study.attempts;
   const [openAttemptId, setOpenAttemptId] = useState<string | null>(null);
+  const dailyGoal = study.settings.dailyGoal || 20;
 
-  const { bySeat, weak, questionMap } = useMemo(() => {
+  const { bySeat, weak, questionMap, trendPoints, streakDays, todayCount } = useMemo(() => {
     const seats = new Map<string, { score: number; total: number; rounds: number }>();
     const topics = new Map<string, { wrong: number; seen: number; deckIds: Set<string> }>();
     const qMap = new Map<string, { question: Question; deckTitle: string }>();
+    const activeDays = new Set<string>();
+    const today = dayKey(Date.now());
+    let todayTotal = 0;
 
     for (const attempt of attempts) {
       const seat = seats.get(attempt.seat) ?? { score: 0, total: 0, rounds: 0 };
@@ -28,7 +37,34 @@ export function Scores() {
       seat.total += attempt.total;
       seat.rounds += 1;
       seats.set(attempt.seat, seat);
+
+      if (attempt.seat === study.seatName) {
+        const dk = dayKey(attempt.finishedAt);
+        activeDays.add(dk);
+        if (dk === today) todayTotal += attempt.total;
+      }
     }
+
+    // Consecutive-day streak ending today or yesterday
+    let streak = 0;
+    const cursor = new Date();
+    if (!activeDays.has(dayKey(cursor.getTime()))) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (activeDays.has(dayKey(cursor.getTime()))) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    const myRecent = attempts
+      .filter((a) => a.seat === study.seatName && a.total > 0)
+      .slice(0, 12)
+      .reverse()
+      .map((a) => ({
+        id: a.id,
+        pct: Math.round((a.score / a.total) * 100),
+        title: a.deckTitle,
+      }));
 
     for (const deck of study.decks) {
       const topicOf = new Map<string, string>();
@@ -56,7 +92,14 @@ export function Scores() {
       .sort((a, b) => b[1].wrong / b[1].seen - a[1].wrong / a[1].seen)
       .slice(0, 6);
 
-    return { bySeat: seats, weak: weakest, questionMap: qMap };
+    return {
+      bySeat: seats,
+      weak: weakest,
+      questionMap: qMap,
+      trendPoints: myRecent,
+      streakDays: streak,
+      todayCount: todayTotal,
+    };
   }, [attempts, study.decks, study.seatName]);
 
   if (attempts.length === 0) {
@@ -70,12 +113,85 @@ export function Scores() {
     );
   }
 
+  const goalPct = Math.min(100, Math.round((todayCount / dailyGoal) * 100));
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
-      <header>
-        <p className="text-sm font-medium text-muted">Scores</p>
-        <h1 className="font-serif text-4xl">How the rounds went.</h1>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-muted">Scores</p>
+          <h1 className="font-serif text-4xl">How the rounds went.</h1>
+        </div>
+        <div className="flex items-center gap-4 rounded-2xl border border-line bg-sheet px-4 py-3">
+          <div className="flex items-center gap-1.5">
+            <Flame className="size-4 text-accent" aria-hidden="true" />
+            <span className="text-sm font-semibold tabular-nums text-ink">
+              {streakDays} day{streakDays === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs tabular-nums text-muted">
+              Today: {todayCount} / {dailyGoal}
+            </span>
+            <div className="h-1.5 w-28 overflow-hidden rounded-full bg-line">
+              <div className="h-full bg-accent transition-all" style={{ width: `${goalPct}%` }} />
+            </div>
+          </div>
+        </div>
       </header>
+
+      {trendPoints.length >= 2 ? (
+        <section className="flex flex-col gap-2 rounded-2xl border border-line bg-sheet p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted">
+              Recent trend ({study.seatName})
+            </p>
+            <p className="text-xs tabular-nums text-muted">
+              Last {trendPoints.length} rounds · latest {trendPoints[trendPoints.length - 1]?.pct}%
+            </p>
+          </div>
+          <svg
+            viewBox="0 0 360 88"
+            className="h-24 w-full overflow-visible"
+            role="img"
+            aria-label="Recent quiz score trend"
+          >
+            <line x1="0" y1="12" x2="360" y2="12" stroke="var(--color-line)" strokeDasharray="3 3" />
+            <line x1="0" y1="44" x2="360" y2="44" stroke="var(--color-line)" strokeDasharray="3 3" />
+            <line x1="0" y1="76" x2="360" y2="76" stroke="var(--color-line)" />
+            <polyline
+              fill="none"
+              stroke="var(--color-accent)"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={trendPoints
+                .map((pt, idx) => {
+                  const x =
+                    trendPoints.length === 1
+                      ? 180
+                      : (idx / (trendPoints.length - 1)) * 344 + 8;
+                  const y = 76 - (pt.pct / 100) * 64;
+                  return `${x.toFixed(1)},${y.toFixed(1)}`;
+                })
+                .join(" ")}
+            />
+            {trendPoints.map((pt, idx) => {
+              const x =
+                trendPoints.length === 1
+                  ? 180
+                  : (idx / (trendPoints.length - 1)) * 344 + 8;
+              const y = 76 - (pt.pct / 100) * 64;
+              return (
+                <circle key={pt.id} cx={x} cy={y} r="3.5" fill="var(--color-accent)">
+                  <title>{`${pt.title}: ${pt.pct}%`}</title>
+                </circle>
+              );
+            })}
+          </svg>
+        </section>
+      ) : null}
+
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="flex flex-col gap-6">
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">

@@ -61,10 +61,16 @@ export type Attempt = {
 
 export type Seat = "you" | "partner";
 
+export type TextSizeId = "compact" | "default" | "large";
+
+export type CornerStyleId = "sharp" | "soft" | "round";
+
 export type Profile = {
   id: string;
   name: string;
   avatar?: string;
+  themePreset?: ThemePresetId;
+  fontPreset?: FontPresetId;
 };
 
 export type ThemePresetId = "mono" | "hearth" | "hof" | "dottore" | "sage" | "midnight" | "custom";
@@ -97,6 +103,10 @@ export type Settings = {
   fontPreset: FontPresetId;
   sidebarAutoHide: boolean;
   startupAnimation: boolean;
+  textSize: TextSizeId;
+  cornerStyle: CornerStyleId;
+  soundCues: boolean;
+  dailyGoal: number;
   customColors: ThemeColors;
 };
 
@@ -126,6 +136,10 @@ export const defaultSettings: Settings = {
   fontPreset: "system",
   sidebarAutoHide: true,
   startupAnimation: true,
+  textSize: "default",
+  cornerStyle: "soft",
+  soundCues: false,
+  dailyGoal: 20,
   customColors: { ...defaultThemeColors },
 };
 
